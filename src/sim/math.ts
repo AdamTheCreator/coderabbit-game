@@ -34,10 +34,13 @@ export function distanceSquared(ax: number, ay: number, bx: number, by: number):
 }
 
 /**
- * True when the segment (x0,y0)-(x1,y1) passes within `radius` of (cx,cy).
- * Used for fast projectiles so they cannot tunnel through a target in one tick.
+ * How far along the segment (x0,y0)-(x1,y1) it first comes within `radius` of
+ * (cx,cy): 0 at the start of the segment, 1 at its end. Null if it never does.
+ *
+ * Fast projectiles are tested this way so they cannot tunnel through a target
+ * in one tick, and so the first of several targets on the path is the one hit.
  */
-export function segmentHitsCircle(
+export function segmentCircleEntry(
   x0: number,
   y0: number,
   x1: number,
@@ -45,17 +48,22 @@ export function segmentHitsCircle(
   cx: number,
   cy: number,
   radius: number,
-): boolean {
+): number | null {
+  const fx = x0 - cx;
+  const fy = y0 - cy;
+  const outside = fx * fx + fy * fy - radius * radius;
+  if (outside <= 0) return 0;
+
+  // Solve |start + t * step - centre| = radius for the smaller t.
   const dx = x1 - x0;
   const dy = y1 - y0;
   const lengthSquared = dx * dx + dy * dy;
-  let t = 0;
-  if (lengthSquared > 0) {
-    t = clamp(((cx - x0) * dx + (cy - y0) * dy) / lengthSquared, 0, 1);
-  }
-  const px = x0 + dx * t;
-  const py = y0 + dy * t;
-  return distanceSquared(px, py, cx, cy) <= radius * radius;
+  const towards = -(fx * dx + fy * dy);
+  if (towards <= 0) return null;
+  const discriminant = towards * towards - lengthSquared * outside;
+  if (discriminant < 0) return null;
+  const t = (towards - Math.sqrt(discriminant)) / lengthSquared;
+  return t <= 1 ? t : null;
 }
 
 /** Where and when two things moving in straight lines pass closest to each other. */

@@ -54,6 +54,12 @@ export interface Gun {
 
 export type Team = 'player' | 'bandit';
 
+/** A place in the world (u). */
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface Aircraft {
   x: number;
   y: number;

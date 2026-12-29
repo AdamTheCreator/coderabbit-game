@@ -14,6 +14,7 @@ import { distanceSquared } from './math';
 import { createRng, nextRange } from './rng';
 import type { Controls, SimEvent, World } from './types';
 import { completeWave, stepWaves } from './waves';
+import type { TickStart } from './weapons';
 import { damageBandit, damagePlayer, stepBullets, stepGun } from './weapons';
 
 /** Builds a fresh world. The same seed always builds the same world. */
@@ -83,12 +84,20 @@ export function step(world: World, controls: Controls): SimEvent[] {
   const events: SimEvent[] = [];
   const { player } = world;
 
+  // Hits are judged over the whole tick, so note how it began: which rounds
+  // were already flying, and where every aircraft was before it moved.
+  const start: TickStart = {
+    rounds: world.bullets.length,
+    player: { x: player.x, y: player.y },
+    bandits: world.bandits.map(({ x, y }) => ({ x, y })),
+  };
+
   if (player.hp > 0) {
     stepFlight(player, PLAYER_AIRFRAME, controls, DT);
     stepGun(world, player, 'player', PLAYER_GUN, controls.fire === true, events);
   }
   stepBandits(world, events);
-  stepBullets(world, events);
+  stepBullets(world, events, start);
   resolveRamming(world, events);
   clearDestroyed(world, events);
   stepWaves(world, events);
