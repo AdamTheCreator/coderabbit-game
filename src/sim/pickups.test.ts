@@ -3,6 +3,9 @@ import { BOOST_KINDS } from './boosts';
 import {
   ARMOUR_MAX_HP,
   BOOST_TICKS,
+  MISSILES_PER_PICKUP,
+  MISSILE_CAPACITY,
+  MISSILE_LOADOUT,
   PICKUP_DROP_CHANCE,
   PICKUP_LIFE_TICKS,
   PICKUP_REACH,
@@ -18,8 +21,8 @@ import type { PickupKind, SimEvent, World } from './types';
 import { cloneWorld } from './world';
 
 /**
- * A jet with hull missing, room for armour, no shield and no boost running:
- * it has a use for every kind.
+ * A jet with hull missing, room for armour and for missiles, no shield and no
+ * boost running: it has a use for every kind.
  */
 function needy(seed = 1): World {
   const world = emptySky(seed);
@@ -28,8 +31,8 @@ function needy(seed = 1): World {
 }
 
 /**
- * A jet with all the armour, hull and shield it can carry, and both boosts
- * fresh: it has a use for nothing.
+ * A jet with all the armour, hull, shield and missiles it can carry, and both
+ * boosts fresh: it has a use for nothing.
  */
 function sated(seed = 1): World {
   const world = emptySky(seed);
@@ -37,6 +40,7 @@ function sated(seed = 1): World {
   world.player.hp = ARMOUR_MAX_HP;
   world.player.shield = SHIELD_POINTS;
   world.player.boosts = { ...BOOST_TICKS };
+  world.player.missiles = MISSILE_CAPACITY;
   return world;
 }
 
@@ -48,6 +52,7 @@ function countKinds(world: World): Record<PickupKind, number> {
     shield: 0,
     twin: 0,
     agility: 0,
+    missiles: 0,
   };
   for (const pickup of world.pickups) counts[pickup.kind] += 1;
   return counts;
@@ -97,6 +102,18 @@ describe('isUseful', () => {
     world.player.boosts.twin = BOOST_TICKS.twin;
     expect(isUseful(world, 'twin')).toBe(false);
     expect(isUseful(world, 'agility')).toBe(true);
+  });
+
+  it('wants missiles while the jet has room for one more', () => {
+    const world = emptySky();
+    for (let carried = 0; carried < MISSILE_CAPACITY; carried++) {
+      world.player.missiles = carried;
+      expect(isUseful(world, 'missiles'), `carrying ${carried}`).toBe(true);
+    }
+    world.player.missiles = MISSILE_CAPACITY;
+    expect(isUseful(world, 'missiles')).toBe(false);
+    // A jet takes off with room for more.
+    expect(MISSILE_LOADOUT).toBeLessThan(MISSILE_CAPACITY);
   });
 
   it('knows every kind there is a weight for, and every boost', () => {
@@ -180,6 +197,8 @@ describe('dropPickup', () => {
     freshTwin.player.boosts.twin = BOOST_TICKS.twin;
     const freshAgility = needy();
     freshAgility.player.boosts.agility = BOOST_TICKS.agility;
+    const fullRails = needy();
+    fullRails.player.missiles = MISSILE_CAPACITY;
 
     const cases: [World, PickupKind][] = [
       [fullHull, 'repair'],
@@ -187,6 +206,7 @@ describe('dropPickup', () => {
       [fullShield, 'shield'],
       [freshTwin, 'twin'],
       [freshAgility, 'agility'],
+      [fullRails, 'missiles'],
     ];
     for (const [world, unwanted] of cases) {
       for (let trial = 0; trial < 300; trial++) dropPickup(world, 0, 0, true, []);
@@ -295,6 +315,23 @@ describe('stepPickups', () => {
       expect(world.player.maxHp).toBe(PLAYER_MAX_HP);
       expect(world.player.shield).toBe(0);
     }
+  });
+
+  it('missiles add to what the jet carries, up to what it can carry', () => {
+    const world = emptySky();
+    const before = cloneWorld(world).player;
+    for (const carried of [0, 1, MISSILE_CAPACITY - 1, MISSILE_CAPACITY]) {
+      world.player.missiles = carried;
+      world.pickups.push(makePickup({ kind: 'missiles' }));
+      stepPickups(world, []);
+      expect(world.player.missiles, `carrying ${carried}`).toBe(
+        Math.min(carried + MISSILES_PER_PICKUP, MISSILE_CAPACITY),
+      );
+      // It is collected even when there is room for none of it.
+      expect(world.pickups).toEqual([]);
+    }
+    // Nothing else about the jet changes.
+    expect({ ...world.player, missiles: before.missiles }).toEqual(before);
   });
 
   it('scores every pickup, and collects all that are in reach at once', () => {

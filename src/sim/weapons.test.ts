@@ -316,7 +316,7 @@ describe('stepBullets', () => {
     };
 
     const moved = scene();
-    stepBullets(moved, [], { rounds: 1, player: { x: 0, y: 11 }, bandits: [] });
+    stepBullets(moved, [], { rounds: 1, missiles: 0, player: { x: 0, y: 11 }, bandits: [] });
     expect(moved.player.hp).toBe(PLAYER_MAX_HP - 1);
     expect(moved.bullets).toHaveLength(0);
 
@@ -345,7 +345,12 @@ describe('stepBullets', () => {
     };
 
     const moved = scene();
-    stepBullets(moved, [], { rounds: 1, player: moved.player, bandits: [{ x: 0, y: 21.4 }] });
+    stepBullets(moved, [], {
+      rounds: 1,
+      missiles: 0,
+      player: moved.player,
+      bandits: [{ x: 0, y: 21.4 }],
+    });
     expect(moved.bandits[0]?.hp).toBe(BANDIT_HP);
     expect(moved.bullets).toHaveLength(1);
 
@@ -361,7 +366,12 @@ describe('stepBullets', () => {
     world.bullets.push({ x: 30, y: 0, vx: PLAYER_GUN.speed, vy: 0, ticksLeft: 10, team: 'player' });
 
     // No round was in the air when the tick began, so this one has not flown yet.
-    stepBullets(world, [], { rounds: 0, player: world.player, bandits: world.bandits });
+    stepBullets(world, [], {
+      rounds: 0,
+      missiles: 0,
+      player: world.player,
+      bandits: world.bandits,
+    });
     expect(world.bullets).toEqual([
       { x: 30, y: 0, vx: PLAYER_GUN.speed, vy: 0, ticksLeft: 10, team: 'player' },
     ]);

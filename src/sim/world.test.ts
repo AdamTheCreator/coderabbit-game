@@ -8,6 +8,9 @@ import {
   CRUISE_THROTTLE,
   DT,
   MAX_BANDITS,
+  MISSILE,
+  MISSILE_CAPACITY,
+  MISSILE_LOADOUT,
   PICKUP_DROP_CHANCE,
   PLAYER_AIRFRAME,
   PLAYER_GUN,
@@ -38,6 +41,7 @@ function scriptedControls(seed: number, length: number): Controls[] {
         turn: nextRange(rng, -1, 1),
         throttle: nextFloat(rng),
         fire: nextFloat(rng) < 0.6,
+        launch: nextFloat(rng) < 0.5,
       };
     }
     script.push(current);
@@ -75,6 +79,8 @@ describe('createWorld', () => {
       expect(player.maxHp).toBe(PLAYER_MAX_HP);
       expect(player.shield).toBe(0);
       expect(player.boosts).toEqual({ twin: 0, agility: 0 });
+      expect(player.missiles).toBe(MISSILE_LOADOUT);
+      expect(player.launchHeld).toBe(false);
       expect(isOver(world)).toBe(false);
     }
   });
@@ -83,6 +89,7 @@ describe('createWorld', () => {
     const world = createWorld(6);
     expect(world.bandits).toEqual([]);
     expect(world.bullets).toEqual([]);
+    expect(world.missiles).toEqual([]);
     expect(world.pickups).toEqual([]);
     expect(world.wave).toBe(0);
     expect(world.score).toBe(0);
@@ -125,8 +132,12 @@ describe('step', () => {
   it('continues identically from a serialised copy taken in the middle of a fight', () => {
     const script = scriptedControls(9, 1200);
     const original = run(createWorld(77), script.slice(0, 400));
-    // The copy has to carry bandits, rounds in flight and the generator's state.
+    // The copy has to carry bandits, rounds and a missile in flight, a pickup
+    // afloat and the generator's state.
     expect(original.bandits.length).toBeGreaterThan(0);
+    expect(original.bullets.length).toBeGreaterThan(0);
+    expect(original.missiles.length).toBeGreaterThan(0);
+    expect(original.pickups.length).toBeGreaterThan(0);
     const restored = JSON.parse(JSON.stringify(original)) as World;
 
     run(original, script.slice(400));
@@ -160,9 +171,23 @@ describe('step', () => {
       let playerDestroyed = 0;
       let pickupsDropped = 0;
       let pickupsTaken = 0;
+      let missilesLaunched = 0;
+      let missilesSpent = 0;
 
       for (const controls of scriptedControls(seed + 100, ticks(90))) {
-        for (const event of step(world, controls)) {
+        const carried = world.player.missiles;
+        const events = step(world, controls);
+        const launchedNow = events.filter((event) => event.type === 'missile-launched').length;
+        // At most one missile leaves in a step, and it comes off the jet's rails.
+        expect(launchedNow).toBeLessThanOrEqual(1);
+        const collectedNow = events.some(
+          (event) => event.type === 'pickup-taken' && event.kind === 'missiles',
+        );
+        if (!collectedNow) expect(world.player.missiles).toBe(carried - launchedNow);
+
+        for (const event of events) {
+          if (event.type === 'missile-launched') missilesLaunched += 1;
+          if (event.type === 'missile-spent') missilesSpent += 1;
           if (event.type === 'destroyed' && event.team === 'bandit') kills += 1;
           if (event.type === 'destroyed' && event.team === 'player') playerDestroyed += 1;
           if (event.type === 'wave-cleared') wavesCleared += 1;
@@ -185,6 +210,8 @@ describe('step', () => {
           expect(player.boosts[kind]).toBeGreaterThanOrEqual(0);
           expect(player.boosts[kind]).toBeLessThanOrEqual(BOOST_TICKS[kind]);
         }
+        expect(player.missiles).toBeGreaterThanOrEqual(0);
+        expect(player.missiles).toBeLessThanOrEqual(MISSILE_CAPACITY);
         expect(world.bandits.length).toBeLessThanOrEqual(MAX_BANDITS);
         for (const bandit of world.bandits) {
           // Destroyed bandits are gone by the end of the step.
@@ -197,8 +224,20 @@ describe('step', () => {
         for (const pickup of world.pickups) {
           expect(pickup.ticksLeft).toBeGreaterThan(0);
         }
-        // Bandits and pickups share one run of ids.
-        const ids = [...world.bandits, ...world.pickups].map((thing) => thing.id);
+        for (const missile of world.missiles) {
+          expect(missile.ticksLeft).toBeGreaterThan(0);
+          expect(missile.speed).toBeLessThanOrEqual(MISSILE.maxSpeed);
+          // It chases a bandit that is in the sky, or nothing.
+          if (missile.targetId !== 0) {
+            expect(world.bandits.map((bandit) => bandit.id)).toContain(missile.targetId);
+          }
+        }
+        // No missile is in the air that did not leave the jet, and none flies on from a wreck.
+        expect(world.missiles.length).toBeLessThanOrEqual(missilesLaunched - missilesSpent);
+        // Bandits, pickups and missiles share one run of ids.
+        const ids = [...world.bandits, ...world.pickups, ...world.missiles].map(
+          (thing) => thing.id,
+        );
         expect(new Set(ids).size).toBe(ids.length);
         // No pickup is collected that was not dropped, and at most one is dropped per kill.
         expect(pickupsTaken + world.pickups.length).toBeLessThanOrEqual(pickupsDropped);
@@ -210,6 +249,8 @@ describe('step', () => {
         );
         expect(playerDestroyed).toBe(isOver(world) ? 1 : 0);
       }
+      // The flight put the missiles to the test.
+      expect(missilesLaunched, `seed ${seed}`).toBeGreaterThan(0);
     }
   });
 
@@ -403,16 +444,94 @@ describe('boosts', () => {
   });
 });
 
-describe('once the player is destroyed', () => {
-  function wreckedWorld(): World {
-    const world = run(createWorld(19), scriptedControls(4, 300));
-    world.player.hp = 0;
-    // Whatever boosts were running stop where they were: nothing about a wreck changes.
-    world.player.boosts = { twin: 100, agility: 100 };
+describe('missiles', () => {
+  const PRESSING: Controls = { ...HANDS_OFF, launch: true };
+
+  /** A bandit coming straight at the jet, and another far off so that the wave is not over. */
+  function twoBandits(): World {
+    const world = emptySky();
+    world.bandits.push(
+      makeBandit({ id: 50, x: 700, y: 0, heading: Math.PI }),
+      makeBandit({ id: 51, x: 0, y: 1300 }),
+    );
     return world;
   }
 
-  it('the flight is over and the wreck neither flies nor fires', () => {
+  it('a press of the button sends a missile, which flies from the next tick', () => {
+    const world = twoBandits();
+    const events = step(world, PRESSING);
+    expect(events.filter((event) => event.type === 'missile-launched')).toHaveLength(1);
+    expect(world.player.missiles).toBe(MISSILE_LOADOUT - 1);
+    // It has left its rail and not yet flown.
+    expect(world.missiles.map((missile) => missile.ticksLeft)).toEqual([MISSILE.lifeTicks]);
+    expect(world.missiles.map((missile) => missile.targetId)).toEqual([50]);
+
+    // The button is still down: no second missile, and the first is on its way.
+    const next = step(world, PRESSING);
+    expect(next.filter((event) => event.type === 'missile-launched')).toEqual([]);
+    expect(world.player.missiles).toBe(MISSILE_LOADOUT - 1);
+    expect(world.missiles.map((missile) => missile.ticksLeft)).toEqual([MISSILE.lifeTicks - 1]);
+  });
+
+  it('the missile runs its bandit down, and the kill counts like any other', () => {
+    const world = twoBandits();
+    step(world, PRESSING);
+
+    const wrecks: SimEvent[] = [];
+    for (let tick = 0; tick < MISSILE.lifeTicks && world.missiles.length > 0; tick++) {
+      wrecks.push(...step(world, HANDS_OFF).filter((event) => event.type === 'destroyed'));
+    }
+    expect(wrecks).toHaveLength(1);
+    expect(wrecks[0]).toMatchObject({ team: 'bandit' });
+    expect(world.bandits.map((bandit) => bandit.id)).toEqual([51]);
+    expect(world.missiles).toEqual([]);
+    expect(world.kills).toBe(1);
+    expect(world.score).toBe(SCORE_PER_KILL);
+    // The jet never fired its cannon.
+    expect(world.bullets.filter((bullet) => bullet.team === 'player')).toEqual([]);
+  });
+
+  it('a second press sends a second missile, after a bandit the first is not chasing', () => {
+    const world = twoBandits();
+    step(world, PRESSING);
+    step(world, HANDS_OFF);
+    step(world, PRESSING);
+    expect(world.player.missiles).toBe(MISSILE_LOADOUT - 2);
+    expect(world.missiles.map((missile) => missile.targetId)).toEqual([50, 51]);
+  });
+
+  it('a world with a missile in flight continues identically from a serialised copy', () => {
+    const original = twoBandits();
+    step(original, PRESSING);
+    for (let tick = 0; tick < 10; tick++) step(original, HANDS_OFF);
+    expect(original.missiles).toHaveLength(1);
+    const restored = JSON.parse(JSON.stringify(original)) as World;
+
+    for (let tick = 0; tick < ticks(3); tick++) {
+      step(original, HANDS_OFF);
+      step(restored, HANDS_OFF);
+    }
+    expect(original.kills).toBeGreaterThan(0);
+    expect(JSON.stringify(restored)).toBe(JSON.stringify(original));
+  });
+});
+
+describe('once the player is destroyed', () => {
+  function wreckedWorld(): World {
+    // Ten seconds in: two bandits about, and a missile of the jet's in the air.
+    const world = run(createWorld(19), scriptedControls(4, 620));
+    expect(world.bandits.length).toBeGreaterThan(0);
+    expect(world.missiles.length).toBeGreaterThan(0);
+    world.player.hp = 0;
+    // Whatever boosts were running stop where they were: nothing about a wreck changes.
+    world.player.boosts = { twin: 100, agility: 100 };
+    // It goes down with a missile on its rails and the button up.
+    world.player.missiles = 1;
+    world.player.launchHeld = false;
+    return world;
+  }
+
+  it('the flight is over and the wreck neither flies, fires nor launches', () => {
     const world = wreckedWorld();
     // A copy all the way down: the jet's boosts are an object of their own.
     const wreck = cloneWorld(world).player;
@@ -420,16 +539,31 @@ describe('once the player is destroyed', () => {
     expect(isOver(world)).toBe(true);
 
     for (let tick = 0; tick < 120; tick++) {
-      const events = step(world, { turn: 1, throttle: 1, fire: true });
+      // The missile button is pressed afresh on every other tick.
+      const events = step(world, { turn: 1, throttle: 1, fire: true, launch: tick % 2 === 0 });
       expect(events.filter((event) => event.type === 'shot' && event.team === 'player')).toEqual(
         [],
       );
+      expect(events.filter((event) => event.type === 'missile-launched')).toEqual([]);
       expect(events.filter((event) => event.type === 'hit' && event.team === 'player')).toEqual([]);
     }
     expect(world.player).toEqual(wreck);
     expect(world.bullets.filter((bullet) => bullet.team === 'player').length).toBeLessThanOrEqual(
       playerRounds,
     );
+  });
+
+  it('its missiles in the air fall away at once, and score nothing', () => {
+    const world = wreckedWorld();
+    const inTheAir = world.missiles.length;
+    const { kills, score } = world;
+
+    const events = step(world, HANDS_OFF);
+    expect(events.filter((event) => event.type === 'missile-spent')).toHaveLength(inTheAir);
+    expect(world.missiles).toEqual([]);
+    run(world, scriptedControls(5, 240));
+    expect(world.kills).toBe(kills);
+    expect(world.score).toBe(score);
   });
 
   it('the world keeps running, so the scene can play out', () => {
@@ -448,10 +582,12 @@ describe('once the player is destroyed', () => {
 
 describe('cloneWorld', () => {
   it('makes an independent copy', () => {
-    const world = run(createWorld(3), scriptedControls(6, 300));
+    const world = run(createWorld(19), scriptedControls(4, 620));
     // The copy is only put to the test if there is something in every part of the world.
     expect(world.bandits.length).toBeGreaterThan(0);
     expect(world.bullets.length).toBeGreaterThan(0);
+    expect(world.missiles.length).toBeGreaterThan(0);
+    expect(world.pickups.length).toBeGreaterThan(0);
 
     const copy = cloneWorld(world);
     expect(copy).toEqual(world);

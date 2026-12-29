@@ -126,27 +126,37 @@ export interface TickStart {
    * `world.bullets`. Rounds fired during the tick come after them.
    */
   readonly rounds: number;
+  /** How many missiles were already in the air, counted the same way in `world.missiles`. */
+  readonly missiles: number;
   /** Where the player was before it moved. */
   readonly player: Point;
   /** Where each bandit was before it moved, in `world.bandits` order. */
   readonly bandits: readonly Point[];
 }
 
-/** The start of a tick in which every round was already flying and no aircraft moved. */
-function standingStart(world: World): TickStart {
-  return { rounds: world.bullets.length, player: world.player, bandits: world.bandits };
+/**
+ * The start of a tick in which every round and missile was already flying and
+ * no aircraft moved.
+ */
+export function standingStart(world: World): TickStart {
+  return {
+    rounds: world.bullets.length,
+    missiles: world.missiles.length,
+    player: world.player,
+    bandits: world.bandits,
+  };
 }
 
 /**
- * When, during the tick, a round first touches a target: 0 at the start of
- * the tick, 1 at its end, null for a miss.
+ * When, during the tick, something fired first comes within `radius` of a
+ * target: 0 at the start of the tick, 1 at its end, null for a miss.
  *
- * The round flew from (x0, y0) to where it is now while the target flew from
- * `from` to where it is now. Seen from the target, that is one straight path
- * past a circle that stands still.
+ * It flew from (x0, y0) to where it is now while the target flew from `from`
+ * to where it is now. Seen from the target, that is one straight path past a
+ * circle that stands still.
  */
 function touches(
-  bullet: Bullet,
+  shot: Point,
   x0: number,
   y0: number,
   target: Point,
@@ -156,12 +166,42 @@ function touches(
   return segmentCircleEntry(
     x0 - from.x,
     y0 - from.y,
-    bullet.x - target.x,
-    bullet.y - target.y,
+    shot.x - target.x,
+    shot.y - target.y,
     0,
     0,
     radius,
   );
+}
+
+/**
+ * The bandit that something fired by the player reaches this tick, flying
+ * from (x0, y0) to where it is now. With more than one bandit on the path, it
+ * is the first one reached.
+ *
+ * @param radius how close to a bandit's centre counts as reaching it (u)
+ */
+export function firstBanditReached(
+  world: World,
+  shot: Point,
+  x0: number,
+  y0: number,
+  start: TickStart,
+  radius: number,
+): Bandit | undefined {
+  let first: Bandit | undefined;
+  let firstAt = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < world.bandits.length; index++) {
+    const bandit = world.bandits[index];
+    if (!bandit || bandit.hp <= 0) continue;
+    const from = start.bandits[index] ?? bandit;
+    const at = touches(shot, x0, y0, bandit, from, radius);
+    if (at !== null && at < firstAt) {
+      first = bandit;
+      firstAt = at;
+    }
+  }
+  return first;
 }
 
 /** Resolves one round's flight this tick, from (x0, y0) to its new position. True if it hit. */
@@ -174,21 +214,9 @@ function strikes(
   events: SimEvent[],
 ): boolean {
   if (bullet.team === 'player') {
-    // With more than one bandit on the path, the round stops at the first it reaches.
-    let first: Bandit | undefined;
-    let firstAt = Number.POSITIVE_INFINITY;
-    for (let index = 0; index < world.bandits.length; index++) {
-      const bandit = world.bandits[index];
-      if (!bandit || bandit.hp <= 0) continue;
-      const from = start.bandits[index] ?? bandit;
-      const at = touches(bullet, x0, y0, bandit, from, BANDIT_AIRFRAME.radius);
-      if (at !== null && at < firstAt) {
-        first = bandit;
-        firstAt = at;
-      }
-    }
-    if (!first) return false;
-    damageBandit(world, first, 1, events);
+    const bandit = firstBanditReached(world, bullet, x0, y0, start, BANDIT_AIRFRAME.radius);
+    if (!bandit) return false;
+    damageBandit(world, bandit, 1, events);
     return true;
   }
 

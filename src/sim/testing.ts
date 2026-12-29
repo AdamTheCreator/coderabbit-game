@@ -3,9 +3,10 @@ import {
   BANDIT_AIRFRAME,
   BANDIT_HP,
   CRUISE_THROTTLE,
+  MISSILE,
   PICKUP_LIFE_TICKS,
 } from './config';
-import type { Bandit, Controls, Pickup, World } from './types';
+import type { Bandit, Controls, Missile, Pickup, World } from './types';
 import { createWorld } from './world';
 
 /*
@@ -50,4 +51,18 @@ export function makeBandit(overrides: Partial<Bandit> = {}): Bandit {
 /** A fresh repair pickup at the origin. */
 export function makePickup(overrides: Partial<Pickup> = {}): Pickup {
   return { id: 100, x: 0, y: 0, kind: 'repair', ticksLeft: PICKUP_LIFE_TICKS, ...overrides };
+}
+
+/** A missile at the origin heading east, at top speed, with a full motor and nothing to chase. */
+export function makeMissile(overrides: Partial<Missile> = {}): Missile {
+  return {
+    id: 200,
+    x: 0,
+    y: 0,
+    heading: 0,
+    speed: MISSILE.maxSpeed,
+    ticksLeft: MISSILE.lifeTicks,
+    targetId: 0,
+    ...overrides,
+  };
 }

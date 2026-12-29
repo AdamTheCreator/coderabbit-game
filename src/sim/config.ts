@@ -132,6 +132,38 @@ export function gunRange(gun: Gun): number {
   return gun.speed * gun.lifeTicks * DT;
 }
 
+// ---------- Missiles ----------
+
+/**
+ * A homing missile. It leaves the jet at the jet's own speed, lights its motor
+ * and runs down the bandit it can reach soonest. It is faster than any
+ * aircraft and slower than a cannon round.
+ *
+ * At top speed the tightest circle it can fly has a radius of 160 u, wider
+ * than the tightest a bandit can fly. It catches a bandit by heading for where
+ * the bandit is going, not by turning inside it.
+ */
+export const MISSILE = {
+  /** Top speed (u/s). */
+  maxSpeed: 640,
+  /** Acceleration up to top speed (u/s^2). */
+  thrust: 900,
+  /** Fastest it can turn (rad/s). */
+  turnRate: 4,
+  /** Ticks its motor burns. After that it falls away. */
+  lifeTicks: ticks(4),
+  /** It goes off when it passes this close to the centre of a bandit (u). */
+  fuse: 24,
+  /** How far out along the wing its rail is, either side of the nose (u). */
+  railOffset: 10,
+} as const;
+/** Missiles the jet takes off with. */
+export const MISSILE_LOADOUT = 2;
+/** Missiles one pickup adds. */
+export const MISSILES_PER_PICKUP = 2;
+/** The most missiles the jet can carry. */
+export const MISSILE_CAPACITY = 4;
+
 // ---------- Bandit behaviour ----------
 
 export const BANDIT_AI = {
@@ -187,6 +219,7 @@ export const PICKUP_WEIGHTS: Readonly<Record<PickupKind, number>> = {
   armour: 1,
   twin: 1,
   agility: 1,
+  missiles: 1,
 };
 /** Hull points a repair gives back. */
 export const REPAIR_HP = 2;

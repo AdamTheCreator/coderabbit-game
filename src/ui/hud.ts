@@ -43,6 +43,7 @@ export const PICKUP_WORDS: Readonly<Record<PickupKind, string>> = {
   shield: 'SHIELD',
   twin: 'TWIN CANNON',
   agility: 'AGILITY',
+  missiles: 'MISSILES',
 };
 
 /** Adds `count` empty pips to a row and returns them. */

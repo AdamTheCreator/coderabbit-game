@@ -18,6 +18,7 @@ export const PICKUP_COLOR: Readonly<Record<PickupKind, string>> = {
   shield: '#6fd0ff',
   twin: '#ff8ad8',
   agility: '#b8a4ff',
+  missiles: '#d4ff5a',
 };
 
 /** Radius of a pickup's badge (u). */
@@ -71,7 +72,7 @@ function drawSign(ctx: CanvasRenderingContext2D, kind: PickupKind): void {
       ctx.lineTo(left + 6, 8.5);
       ctx.closePath();
     }
-  } else {
+  } else if (kind === 'agility') {
     // An arrow most of the way round a small circle: a tight turn.
     ctx.arc(0.5, -1, 8, Math.PI, 2.5 * Math.PI);
     ctx.arc(0.5, -1, 4.4, 2.5 * Math.PI, Math.PI, true);
@@ -79,6 +80,18 @@ function drawSign(ctx: CanvasRenderingContext2D, kind: PickupKind): void {
     ctx.moveTo(0.5, 0.6);
     ctx.lineTo(-6.5, 5.2);
     ctx.lineTo(0.5, 9.8);
+    ctx.closePath();
+  } else {
+    // A missile, nose up, with its fins spread.
+    ctx.moveTo(0, -9.5);
+    ctx.lineTo(2.7, -4.5);
+    ctx.lineTo(2.7, 3);
+    ctx.lineTo(7, 8.5);
+    ctx.lineTo(2.7, 7);
+    ctx.lineTo(-2.7, 7);
+    ctx.lineTo(-7, 8.5);
+    ctx.lineTo(-2.7, 3);
+    ctx.lineTo(-2.7, -4.5);
     ctx.closePath();
   }
   ctx.fill();

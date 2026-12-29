@@ -11,6 +11,12 @@ export interface Controls {
   throttle: number;
   /** True while the trigger is held. */
   fire: boolean;
+  /**
+   * True while the missile button is held. A missile leaves on the tick the
+   * button goes down: to send another, let go and press again. A pilot with no
+   * missile button leaves this out.
+   */
+  launch?: boolean;
 }
 
 /** The part of the controls that flies the aircraft. */
@@ -100,6 +106,10 @@ export interface PlayerJet extends Aircraft {
   shield: number;
   /** Ticks left of each boost. Zero when the jet does not have it. */
   boosts: Record<BoostKind, number>;
+  /** Missiles the jet is carrying. */
+  missiles: number;
+  /** True if the missile button was down on the last tick the jet flew. */
+  launchHeld: boolean;
 }
 
 /**
@@ -135,13 +145,33 @@ export interface Bullet {
 }
 
 /**
+ * A homing missile in flight. Only the player's jet carries them, so a missile
+ * can only hit a bandit.
+ */
+export interface Missile {
+  /** Unique within a world. Lets the renderer follow one missile between steps. */
+  id: number;
+  x: number;
+  y: number;
+  /** Direction of flight (rad), measured as an aircraft's heading is. */
+  heading: number;
+  /** Speed along the heading (u/s). */
+  speed: number;
+  /** Ticks its motor has left to burn. When they run out it falls away. */
+  ticksLeft: number;
+  /** Id of the bandit it is chasing. 0 when it has nothing to chase. */
+  targetId: number;
+}
+
+/**
  * What a pickup does for the player.
  * - repair: gives back some hull
  * - armour: raises the number of hull points the jet can hold
  * - shield: takes the next few points of damage in place of the hull
  * - twin, agility: start that boost
+ * - missiles: more missiles to carry
  */
-export type PickupKind = 'repair' | 'armour' | 'shield' | BoostKind;
+export type PickupKind = 'repair' | 'armour' | 'shield' | BoostKind | 'missiles';
 
 /** Something a destroyed bandit left behind. It floats where it fell until collected or sunk. */
 export interface Pickup {
@@ -161,6 +191,9 @@ export interface Pickup {
  *
  * `hit` on the player means the hull was damaged. A blow the shield took
  * whole is a `shield-hit` and nothing else.
+ *
+ * A missile that reaches a bandit is not an event of its own: the bandit's
+ * `hit` and `destroyed` say it. `missile-spent` is one that reached nothing.
  */
 export type SimEvent =
   | { type: 'shot'; team: Team; x: number; y: number; heading: number }
@@ -169,6 +202,8 @@ export type SimEvent =
   | { type: 'destroyed'; team: Team; x: number; y: number; heading: number }
   | { type: 'pickup-dropped'; kind: PickupKind; x: number; y: number }
   | { type: 'pickup-taken'; kind: PickupKind; x: number; y: number }
+  | { type: 'missile-launched'; x: number; y: number; heading: number }
+  | { type: 'missile-spent'; x: number; y: number }
   | { type: 'wave-started'; wave: number; bandits: number }
   | { type: 'wave-cleared'; wave: number };
 
@@ -183,8 +218,9 @@ export interface World {
   player: PlayerJet;
   bandits: Bandit[];
   bullets: Bullet[];
+  missiles: Missile[];
   pickups: Pickup[];
-  /** Id the next bandit or pickup will get. */
+  /** Id the next bandit, pickup or missile will get. */
   nextId: number;
   /** Number of the current wave. 0 until the first wave arrives. */
   wave: number;

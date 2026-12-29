@@ -1,6 +1,8 @@
 import {
   ARMOUR_MAX_HP,
   BOOST_TICKS,
+  MISSILES_PER_PICKUP,
+  MISSILE_CAPACITY,
   PICKUP_DROP_CHANCE,
   PICKUP_LIFE_TICKS,
   PICKUP_REACH,
@@ -23,17 +25,20 @@ export const PICKUP_KINDS: readonly PickupKind[] = [
   'armour',
   'twin',
   'agility',
+  'missiles',
 ];
 
 /**
  * True if the player's jet has a use for a pickup of this kind right now. It
- * has a use for a boost it does not have, and for one it has half used up.
+ * has a use for a boost it does not have, and for one it has half used up. It
+ * has a use for missiles while it has room for one more.
  */
 export function isUseful(world: World, kind: PickupKind): boolean {
   const { player } = world;
   if (kind === 'repair') return player.hp < player.maxHp;
   if (kind === 'armour') return player.maxHp < ARMOUR_MAX_HP;
   if (kind === 'shield') return player.shield < SHIELD_POINTS;
+  if (kind === 'missiles') return player.missiles < MISSILE_CAPACITY;
   return player.boosts[kind] <= BOOST_TICKS[kind] / 2;
 }
 
@@ -94,6 +99,9 @@ function collect(world: World, kind: PickupKind): void {
     }
   } else if (kind === 'shield') {
     player.shield = Math.max(player.shield, SHIELD_POINTS);
+  } else if (kind === 'missiles') {
+    // As many as there is room for. The rest are left behind.
+    player.missiles = Math.min(player.missiles + MISSILES_PER_PICKUP, MISSILE_CAPACITY);
   } else {
     // A boost starts again from full. What was left of the old one is not added.
     player.boosts[kind] = BOOST_TICKS[kind];

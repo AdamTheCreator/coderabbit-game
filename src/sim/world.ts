@@ -4,6 +4,7 @@ import {
   CRUISE_THROTTLE,
   DT,
   FIRST_WAVE_TICKS,
+  MISSILE_LOADOUT,
   PLAYER_AIRFRAME,
   PLAYER_MAX_HP,
   RAM_DAMAGE,
@@ -11,6 +12,7 @@ import {
 } from './config';
 import { stepFlight } from './flight';
 import { distanceSquared } from './math';
+import { stepLauncher, stepMissiles } from './missiles';
 import { dropPickup, stepPickups } from './pickups';
 import { createRng, nextRange } from './rng';
 import type { Controls, SimEvent, World } from './types';
@@ -37,9 +39,12 @@ export function createWorld(seed: number): World {
       maxHp: PLAYER_MAX_HP,
       shield: 0,
       boosts: noBoosts(),
+      missiles: MISSILE_LOADOUT,
+      launchHeld: false,
     },
     bandits: [],
     bullets: [],
+    missiles: [],
     pickups: [],
     nextId: 1,
     wave: 0,
@@ -102,9 +107,10 @@ export function step(world: World, controls: Controls): SimEvent[] {
   const { player } = world;
 
   // Hits are judged over the whole tick, so note how it began: which rounds
-  // were already flying, and where every aircraft was before it moved.
+  // and missiles were already flying, and where every aircraft was before it moved.
   const start: TickStart = {
     rounds: world.bullets.length,
+    missiles: world.missiles.length,
     player: { x: player.x, y: player.y },
     bandits: world.bandits.map(({ x, y }) => ({ x, y })),
   };
@@ -114,10 +120,12 @@ export function step(world: World, controls: Controls): SimEvent[] {
     // many ticks as it lasts: the timers run down after the jet has used them.
     stepFlight(player, playerAirframe(player), controls, DT);
     stepGun(world, player, 'player', playerGun(player), controls.fire === true, events);
+    stepLauncher(world, controls.launch === true, events);
     stepBoosts(player);
   }
   stepBandits(world, events);
   stepBullets(world, events, start);
+  stepMissiles(world, events, start);
   resolveRamming(world, events);
   stepPickups(world, events);
   clearDestroyed(world, events);
