@@ -4,11 +4,14 @@ import {
   angleDiff,
   approach,
   clamp,
+  closestApproach,
   distanceSquared,
   lerp,
   segmentHitsCircle,
+  sideOf,
   wrapAngle,
 } from './math';
+import { createRng, nextRange } from './rng';
 
 describe('clamp', () => {
   it('limits a value to the range', () => {
@@ -108,5 +111,61 @@ describe('segmentHitsCircle', () => {
     // A 950 u/s round moves about 15.8 u per tick; this target is 4 u wide
     // and sits between the start and end points.
     expect(segmentHitsCircle(0, 0, 15.8, 0, 8, 1, 2)).toBe(true);
+  });
+});
+
+describe('closestApproach', () => {
+  it('finds when and where a crossing target passes', () => {
+    // 100 u ahead and 30 u to one side, coming straight back at 50 u/s.
+    const pass = closestApproach(100, 30, -50, 0);
+    expect(pass.seconds).toBeCloseTo(2, 12);
+    expect(pass.x).toBeCloseTo(0, 12);
+    expect(pass.y).toBeCloseTo(30, 12);
+  });
+
+  it('reports a collision course as a pass at zero distance', () => {
+    const pass = closestApproach(300, -400, -30, 40);
+    expect(pass.seconds).toBeCloseTo(10, 12);
+    expect(Math.hypot(pass.x, pass.y)).toBeCloseTo(0, 9);
+  });
+
+  it('says "now" for something already moving away', () => {
+    expect(closestApproach(100, 30, 50, 0)).toEqual({ seconds: 0, x: 100, y: 30 });
+  });
+
+  it('says "now" for something that keeps its distance', () => {
+    expect(closestApproach(100, 30, 0, 0)).toEqual({ seconds: 0, x: 100, y: 30 });
+  });
+
+  it('never finds a closer point by looking at other moments', () => {
+    const rng = createRng(17);
+    for (let i = 0; i < 500; i++) {
+      const rx = nextRange(rng, -500, 500);
+      const ry = nextRange(rng, -500, 500);
+      const vx = nextRange(rng, -400, 400);
+      const vy = nextRange(rng, -400, 400);
+      const pass = closestApproach(rx, ry, vx, vy);
+      const closest = Math.hypot(pass.x, pass.y);
+      expect(pass.seconds).toBeGreaterThanOrEqual(0);
+      for (const seconds of [0, 0.1, 0.5, 1, 2, 5]) {
+        const then = Math.hypot(rx + vx * seconds, ry + vy * seconds);
+        expect(closest).toBeLessThanOrEqual(then + 1e-6);
+      }
+    }
+  });
+});
+
+describe('sideOf', () => {
+  it('is positive to the right of the nose and negative to the left', () => {
+    // Flying east: +y (down the screen) is to the right.
+    expect(sideOf(0, 0, 10)).toBeCloseTo(10, 12);
+    expect(sideOf(0, 0, -10)).toBeCloseTo(-10, 12);
+    // Flying down the screen: -x (west) is to the right.
+    expect(sideOf(Math.PI / 2, -10, 0)).toBeCloseTo(10, 12);
+  });
+
+  it('is zero for anything dead ahead or dead astern', () => {
+    expect(sideOf(0.7, Math.cos(0.7) * 50, Math.sin(0.7) * 50)).toBeCloseTo(0, 9);
+    expect(sideOf(0.7, -Math.cos(0.7) * 50, -Math.sin(0.7) * 50)).toBeCloseTo(0, 9);
   });
 });

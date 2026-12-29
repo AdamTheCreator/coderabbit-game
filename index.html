@@ -12,7 +12,11 @@
     />
   </head>
   <body>
-    <canvas id="view" role="img" aria-label="Game view: your jet seen from above"></canvas>
+    <canvas
+      id="view"
+      role="img"
+      aria-label="Game view: your jet and the bandits, seen from above"
+    ></canvas>
 
     <div id="hud" class="hud" hidden>
       <dl class="hud-panel" data-testid="hud-flight">
@@ -38,10 +42,34 @@
           <dd><span id="hud-g" data-testid="hud-g">1.0</span></dd>
         </div>
       </dl>
+      <dl class="hud-panel hud-panel-combat" data-testid="hud-combat">
+        <div class="hud-row">
+          <dt>SCORE</dt>
+          <dd><span id="hud-score" data-testid="hud-score">0</span></dd>
+        </div>
+        <div class="hud-row">
+          <dt>WAVE</dt>
+          <dd><span id="hud-wave" data-testid="hud-wave">0</span></dd>
+        </div>
+        <div class="hud-row">
+          <dt>BANDITS</dt>
+          <dd><span id="hud-bandits" data-testid="hud-bandits">0</span></dd>
+        </div>
+        <div class="hud-row">
+          <dt>HULL</dt>
+          <dd>
+            <span id="hud-hull" data-testid="hud-hull">5</span>
+            <span id="hud-hull-pips" class="pips" aria-hidden="true"></span>
+          </dd>
+        </div>
+      </dl>
+      <p id="hud-banner" class="hud-banner" data-testid="hud-banner" role="status" hidden></p>
       <p id="hud-warning" class="hud-warning" data-testid="hud-warning" role="status" hidden>
         STALL
       </p>
-      <p class="hud-hint">A / D turn &middot; W / S throttle &middot; P pause</p>
+      <p class="hud-hint">
+        A / D turn &middot; W / S throttle &middot; Space fire &middot; P pause
+      </p>
     </div>
 
     <section id="screen-title" class="screen" data-testid="screen-title" aria-labelledby="title">
@@ -56,6 +84,10 @@
           <div>
             <dt><kbd>W</kbd> <kbd>S</kbd> or <kbd>&uarr;</kbd> <kbd>&darr;</kbd></dt>
             <dd>Throttle</dd>
+          </div>
+          <div>
+            <dt><kbd>Space</kbd></dt>
+            <dd>Fire</dd>
           </div>
           <div>
             <dt><kbd>P</kbd> or <kbd>Esc</kbd></dt>
@@ -83,6 +115,39 @@
         </p>
         <button id="button-resume" class="button" type="button" data-testid="button-resume">
           Resume <span class="button-key">P</span>
+        </button>
+      </div>
+    </section>
+
+    <section
+      id="screen-over"
+      class="screen"
+      data-testid="screen-over"
+      aria-labelledby="over-title"
+      hidden
+    >
+      <div class="screen-card">
+        <h2 id="over-title">SHOT DOWN</h2>
+        <dl class="results">
+          <div>
+            <dt>Score</dt>
+            <dd id="over-score" data-testid="over-score">0</dd>
+          </div>
+          <div>
+            <dt>Wave</dt>
+            <dd id="over-wave" data-testid="over-wave">0</dd>
+          </div>
+          <div>
+            <dt>Kills</dt>
+            <dd id="over-kills" data-testid="over-kills">0</dd>
+          </div>
+        </dl>
+        <p class="seed">
+          Seed <code id="over-seed" data-testid="over-seed">0</code>
+          <span class="seed-note">Quote this number in bug reports to replay the flight.</span>
+        </p>
+        <button id="button-again" class="button" type="button" data-testid="button-again">
+          Fly again <span class="button-key">Enter</span>
         </button>
       </div>
     </section>

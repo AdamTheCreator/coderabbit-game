@@ -5,6 +5,7 @@
   --hud-dim: rgb(157 255 217 / 60%);
   --hud-faint: rgb(157 255 217 / 22%);
   --warn: #ffb347;
+  --danger: #ff6b5e;
   --panel: rgb(4 18 32 / 55%);
   --ink: #04121f;
 
@@ -106,6 +107,63 @@ body {
   background: var(--hud);
 }
 
+.hud-panel-combat {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+.hud-panel-combat .hud-row {
+  grid-template-columns: 5.4em auto;
+}
+
+.pips {
+  display: inline-flex;
+  gap: 3px;
+  align-self: center;
+  margin-left: 4px;
+}
+
+.pip {
+  width: 8px;
+  height: 12px;
+  border: 1px solid var(--hud-dim);
+  border-radius: 2px;
+}
+
+.pip-on {
+  border-color: var(--hud);
+  background: var(--hud);
+}
+
+#hud-hull.is-low {
+  color: var(--danger);
+  text-shadow: 0 0 8px rgb(255 107 94 / 55%);
+}
+
+#hud-hull.is-low + .pips .pip-on {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.hud-banner {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  margin: 0;
+  transform: translateX(-50%);
+  color: #eafff7;
+  font-size: clamp(20px, 3.4vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  text-shadow:
+    0 0 18px rgb(157 255 217 / 55%),
+    0 2px 6px rgb(2 10 20 / 80%);
+  white-space: nowrap;
+  animation: banner-in 0.35s ease-out;
+}
+
 .hud-warning {
   position: absolute;
   top: 22%;
@@ -152,7 +210,14 @@ body {
   }
 }
 
-/* ---------- Title and pause screens ---------- */
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.6em;
+  }
+}
+
+/* ---------- Title, pause and results screens ---------- */
 
 .screen {
   position: fixed;
@@ -236,6 +301,43 @@ kbd {
   text-align: center;
 }
 
+#screen-over h2 {
+  color: #ffe1dc;
+  text-shadow: 0 0 24px rgb(255 107 94 / 55%);
+}
+
+.results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(5.5em, auto));
+  gap: 8px 28px;
+  width: max-content;
+  max-width: 100%;
+  margin: 22px auto 6px;
+  padding: 14px 24px;
+  border: 1px solid var(--hud-faint);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.results > div {
+  display: grid;
+  gap: 2px;
+}
+
+.results dt {
+  color: var(--hud-dim);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.results dd {
+  margin: 0;
+  color: #eafff7;
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
 .seed {
   margin: 14px 0 26px;
   color: var(--hud-dim);
@@ -295,5 +397,9 @@ kbd {
 
   .hud-hint {
     animation-duration: 0.01s;
+  }
+
+  .hud-banner {
+    animation: none;
   }
 }

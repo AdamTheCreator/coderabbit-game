@@ -57,3 +57,33 @@ export function segmentHitsCircle(
   const py = y0 + dy * t;
   return distanceSquared(px, py, cx, cy) <= radius * radius;
 }
+
+/** Where and when two things moving in straight lines pass closest to each other. */
+export interface ClosestApproach {
+  /** Seconds until they are closest. 0 if they are already moving apart. */
+  seconds: number;
+  /** Where the other one is at that moment, relative to you. */
+  x: number;
+  y: number;
+}
+
+/**
+ * Closest point of approach, assuming both keep flying straight.
+ *
+ * @param rx,ry where the other one is now, relative to you
+ * @param vx,vy its velocity relative to yours
+ */
+export function closestApproach(rx: number, ry: number, vx: number, vy: number): ClosestApproach {
+  const speedSquared = vx * vx + vy * vy;
+  const seconds = speedSquared > 0 ? Math.max(-(rx * vx + ry * vy) / speedSquared, 0) : 0;
+  return { seconds, x: rx + vx * seconds, y: ry + vy * seconds };
+}
+
+/**
+ * Which side of your nose a relative position is on: positive is to the right
+ * of someone flying on `heading`, negative to the left. The size is how far
+ * off to that side it is.
+ */
+export function sideOf(heading: number, x: number, y: number): number {
+  return y * Math.cos(heading) - x * Math.sin(heading);
+}

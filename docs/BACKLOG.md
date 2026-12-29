@@ -9,17 +9,20 @@ change against something observable.
 
 ## Gameplay
 
-### Bandits and a cannon
+### Bandits lead a turning target
 
-_In progress on `feat/bandits-and-cannon`; this is the first reviewed pull request._
+Bandits aim at where the player would be if it flew straight. A player who holds a hard turn is
+rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 160 seconds, twice as
+long as the built-in pilot, which actually fights.
 
-Enemy jets that hunt the player, a cannon to shoot them with, waves and a score.
+- A bandit's aim allows for the player's current turn.
+- Circling is no longer the safest thing to do: a test shows a pilot who only circles is shot down
+  sooner than the built-in pilot, on average over a fixed set of seeds.
 
-- Space fires the cannon; rounds travel in a straight line and expire.
-- Bandits arrive in waves, pursue the player, and fire when lined up.
-- Hits, kills, the wave number and the score show on the HUD.
-- The flight ends when the player's hull reaches zero; Enter starts a new one.
-- `?autopilot=1` plays a full flight, so tests can exercise combat.
+### Should a collision score?
+
+A collision destroys the bandit and counts as a kill, with full score, at a cost of two hull
+points. Decide whether that is right, and write the decision down in `docs/ARCHITECTURE.md`.
 
 ### Heat-seeking missiles and flares
 
@@ -37,12 +40,15 @@ Enemy jets that hunt the player, a cannon to shoot them with, waves and a score.
 
 - At least two more types with different airframes and tactics, for example an agile ace and a
   slow, tough bomber that must be stopped before it leaves.
+- Each type has its own outline. Today a bandit is the player's jet painted red.
 - Later waves mix types.
 
 ### Difficulty curve
 
 - Waves get harder at a rate that keeps a new player alive for about two minutes and a good one
   for about ten. Tune with numbers in `src/sim/config.ts`, backed by autopilot statistics.
+- Starting point: over 40 seeds the built-in pilot lasts about 80 seconds, shoots down 13 bandits
+  and reaches wave 5. A pilot who flies straight and never fires lasts about 35 seconds.
 
 ## Feel
 
@@ -51,10 +57,6 @@ Enemy jets that hunt the player, a cannon to shoot them with, waves and a score.
 - Engine tone that follows the throttle, cannon fire, hits, explosions, a stall warning.
 - Generated with the Web Audio API; no audio files.
 - `M` mutes; the choice is remembered.
-
-### Screen shake and hit feedback
-
-- Brief shake and flash when the player is hit; respects `prefers-reduced-motion`.
 
 ## Controls and platforms
 

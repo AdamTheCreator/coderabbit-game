@@ -19,12 +19,18 @@ npm run dev
 
 Open <http://localhost:5173>.
 
-| Key                | Action   |
-| ------------------ | -------- |
-| `A` `D` or `←` `→` | Turn     |
-| `W` `S` or `↑` `↓` | Throttle |
-| `P` or `Esc`       | Pause    |
-| `Enter`            | Launch   |
+| Key                | Action               |
+| ------------------ | -------------------- |
+| `A` `D` or `←` `→` | Turn                 |
+| `W` `S` or `↑` `↓` | Throttle             |
+| `Space`            | Fire the cannon      |
+| `P` or `Esc`       | Pause                |
+| `Enter`            | Launch, or fly again |
+
+Bandits arrive in waves: one at first, then one more each wave. Each makes a firing pass, breaks
+away and comes back. Red chevrons at the edge of the screen point at bandits you cannot see. Your
+hull takes five hits, and clearing a wave repairs one. A collision destroys the bandit and costs
+you two.
 
 Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
 g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long
@@ -38,7 +44,7 @@ turning fight ends slow.
 | `?autopilot=1` | Skips the title screen; the built-in pilot flies.             |
 | `?timescale=8` | Fast-forwards the simulation (1 to 16).                       |
 
-The pause screen shows the seed of the current flight. Quote it in bug reports.
+The pause screen and the "shot down" screen show the seed of the flight. Quote it in bug reports.
 
 ## Develop
 

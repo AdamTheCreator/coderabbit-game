@@ -50,7 +50,23 @@ else.
   serialised. The random generator's state is a single integer stored in the world.
 - **Time** is `world.tick`. There is no wall clock.
 - **Randomness** comes from `world.rng`, a seeded mulberry32 generator.
-- **Input** arrives only as the `Controls` argument: stick and throttle lever.
+- **Input** arrives only as the `Controls` argument: stick, throttle lever and trigger.
+- **Output** is the changed world, plus a list of events (`shot`, `hit`, `destroyed`,
+  `wave-started`, `wave-cleared`) that `step()` returns for the renderer and HUD. Events are not
+  stored in the world.
+
+### Order of a step
+
+The order is part of the game's behaviour. Changing it, or the number of random numbers drawn,
+changes every seeded replay.
+
+1. The player's jet flies and fires.
+2. Each bandit thinks, flies and fires, in the order they appear in the world.
+3. Cannon rounds move, and hits are resolved.
+4. Collisions between the player and bandits are resolved.
+5. Destroyed bandits are removed. If that was the last one, the wave is complete.
+6. Waves: bandits left far behind are brought back; the next wave counts down or arrives.
+7. `tick` goes up by one.
 
 ### Flight model
 
@@ -69,6 +85,39 @@ trade between speed and turn rate.
 After every step two things hold, and the tests check them over tens of thousands of random
 inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed)`.
 
+### Combat
+
+- **Cannon.** A round is a point with a velocity and a lifetime in ticks. It flies straight, and
+  can only hit the other side. A round covers about as much ground in one tick as its target is
+  wide, so a hit is tested against the whole path flown that tick, not just the end point.
+- **Hull.** Each hit costs one hull point. The player has five and a bandit three. Clearing a wave
+  repairs one of the player's.
+- **Collisions.** A bandit whose centre comes within `RAM_DISTANCE` of the player's is destroyed
+  and costs the player two hull points.
+- **Waves.** Wave _n_ has _n_ bandits, up to a limit. The first arrives from somewhere behind the
+  player and the rest are spread round from there, all off screen. The player's jet is the faster,
+  so a bandit left far behind is brought back in ahead of the player: running away never ends the
+  fight.
+- **After the player is destroyed** the world keeps stepping, so the scene can play out. The wreck
+  no longer flies or fires, and no more waves arrive.
+
+### Bandits
+
+A bandit is in one of two modes (`src/sim/ai.ts`):
+
+- **attack:** turn to aim at where the player will be when a round arrives, and fire short bursts
+  when lined up and in range.
+- **extend:** when it gets too close to shoot, or is about to collide, fly past and away to open
+  the range, then turn back in. Without this, bandits and player would circle each other forever.
+
+Both bandits and the built-in pilot avoid collisions the same way: work out where the other
+aircraft will be at the moment the two are closest (`passing` in `src/sim/flight.ts`), and turn
+away from that side. Turning away from where the other aircraft is now is not enough: on crossing
+courses it steers the two together.
+
+The built-in pilot (`src/sim/autopilot.ts`) is a pure function from the world to `Controls`. It
+flies the title-screen demo and the automated tests, through exactly the interface a player has.
+
 ## The loop
 
 `src/game/loop.ts` turns uneven frame times into a whole number of fixed steps, carrying the
@@ -86,23 +135,40 @@ then high cloud on top.
 Scenery is placed by hashing grid coordinates (`hash2`). It is the same every frame, needs no
 stored state, and never touches the simulation's random generator.
 
+Explosions, sparks and muzzle flashes (`src/render/effects.ts`) work the same way. An effect is
+only "what happened, where, on which tick", taken from the events `step()` returns. Each frame,
+every particle's position is worked out from the effect's age, with `hash2` for scatter. So there
+is no per-particle state, effects freeze when the game is paused, and they look the same at any
+frame rate.
+
+Bandits that are off screen are marked with a chevron at the screen edge (`src/render/markers.ts`).
+
 ## App modes
 
 `src/game/app.ts` keeps the app's mode separate from the world's state:
 
-| Mode      | Simulation          | Who flies                     |
-| --------- | ------------------- | ----------------------------- |
-| `title`   | Runs, as a backdrop | The built-in pilot            |
-| `playing` | Runs                | The player, or `?autopilot=1` |
-| `paused`  | Frozen              | Nobody                        |
+| Mode      | Simulation               | Who flies                     |
+| --------- | ------------------------ | ----------------------------- |
+| `title`   | Runs, as a demo          | The built-in pilot            |
+| `playing` | Runs                     | The player, or `?autopilot=1` |
+| `paused`  | Frozen                   | Nobody                        |
+| `over`    | Runs, behind the results | Nobody: the jet was shot down |
+
+When the demo pilot is shot down, a new demo starts a few seconds later.
 
 ## Testing
 
-| Kind    | Where                                     | What it proves                                                          |
-| ------- | ----------------------------------------- | ----------------------------------------------------------------------- |
-| Unit    | `src/**/*.test.ts`                        | The rules of the simulation; determinism; invariants under random input |
-| Browser | `e2e/`                                    | The built game starts, answers the controls, pauses, reports no errors  |
-| Static  | ESLint, two TypeScript projects, ast-grep | The layering and determinism rules above                                |
+| Kind    | Where                                     | What it proves                                                                |
+| ------- | ----------------------------------------- | ----------------------------------------------------------------------------- |
+| Unit    | `src/**/*.test.ts`                        | The rules of the simulation; determinism; invariants under random input       |
+| Browser | `e2e/`                                    | The built game starts, flies, fights, ends and replays, and reports no errors |
+| Static  | ESLint, two TypeScript projects, ast-grep | The layering and determinism rules above                                      |
+
+Simulation tests build their worlds with the helpers in `src/sim/testing.ts`: an empty sky where no
+wave arrives by itself, and a bandit to put in it.
+
+One browser test flies the same seed twice with no input and checks that the jet is shot down in
+exactly the same place both times. That is the replay contract, checked through the real loop.
 
 `window.__ALERT_FIVE__` gives tests `seed()`, `mode()` and `state()` (a deep copy of the world).
 It cannot change the game.

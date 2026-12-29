@@ -1,30 +1,9 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { playerRounds, snapshot, watchForProblems } from './support';
 
-/**
- * Smoke tests: does the real, built game start, fly and pause?
- *
- * They read the game through `window.__ALERT_FIVE__` (see src/game/app.ts)
- * and the HUD's page elements, never through pixels.
+/*
+ * Smoke tests: does the real, built game start, fly, shoot and pause?
  */
-
-/** Collects anything the page reports as broken, so a test can insist there was nothing. */
-function watchForProblems(page: Page): string[] {
-  const problems: string[] = [];
-  page.on('pageerror', (error) => problems.push(`uncaught: ${error.message}`));
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console.error: ${message.text()}`);
-  });
-  return problems;
-}
-
-function snapshot(page: Page) {
-  return page.evaluate(() => {
-    const api = window.__ALERT_FIVE__;
-    if (!api) throw new Error('window.__ALERT_FIVE__ is missing');
-    return { mode: api.mode(), seed: api.seed(), world: api.state() };
-  });
-}
 
 test('shows the title screen while the demo pilot flies behind it', async ({ page }) => {
   const problems = watchForProblems(page);
@@ -58,6 +37,12 @@ test('launches, answers the controls and pauses', async ({ page }) => {
   const speed = Number(await page.getByTestId('hud-speed').textContent());
   expect(speed).toBeGreaterThanOrEqual(120);
   expect(speed).toBeLessThanOrEqual(420);
+
+  // Space fires the cannon for as long as it is held.
+  await page.keyboard.down('Space');
+  await expect.poll(() => playerRounds(page)).toBeGreaterThan(0);
+  await page.keyboard.up('Space');
+  await expect.poll(() => playerRounds(page)).toBe(0);
 
   // Right stick turns right.
   await page.keyboard.down('KeyD');
@@ -95,10 +80,26 @@ test('the Launch and Resume buttons work with the mouse', async ({ page }) => {
   await page.getByTestId('button-launch').click();
   await expect.poll(async () => (await snapshot(page)).mode).toBe('playing');
 
+  // The button that was clicked is gone, and must not swallow the fire key.
+  await page.keyboard.down('Space');
+  await expect.poll(() => playerRounds(page)).toBeGreaterThan(0);
+  await page.keyboard.up('Space');
+
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('screen-paused')).toBeVisible();
   await page.getByTestId('button-resume').click();
   await expect.poll(async () => (await snapshot(page)).mode).toBe('playing');
+
+  expect(problems).toEqual([]);
+});
+
+test('Space launches from the title screen too', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await page.goto('/?seed=3');
+
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await snapshot(page)).mode).toBe('playing');
+  await expect(page.getByTestId('screen-title')).toBeHidden();
 
   expect(problems).toEqual([]);
 });

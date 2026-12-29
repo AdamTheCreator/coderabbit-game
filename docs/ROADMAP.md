@@ -53,7 +53,8 @@ a machine being able to tell whether the game works.
 
 The pull request is the combat core: bandits, a cannon, waves, score.
 
-- [ ] _Agent:_ open the pull request from `feat/bandits-and-cannon`.
+- [x] _Agent:_ build it on the branch `feat/bandits-and-cannon`.
+- [ ] _Agent:_ open the pull request from that branch.
 - [ ] Read the walkthrough together: summary, changed files, sequence diagram, review effort,
       merge risk, review details (which guidelines and tools ran).
 - [ ] _Agent:_ fix or answer each finding; push; watch the incremental review.

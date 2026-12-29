@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DT, PLAYER_AIRFRAME } from './config';
-import { dragCoefficient, gLoad, stepFlight, turnRateLimit } from './flight';
+import { dragCoefficient, gLoad, passing, stepFlight, turnRateLimit } from './flight';
 import { createRng, nextFloat, nextRange } from './rng';
-import type { Aircraft, Controls } from './types';
+import type { Aircraft, FlightControls } from './types';
 
 const airframe = PLAYER_AIRFRAME;
 
@@ -14,11 +14,13 @@ function makeAircraft(overrides: Partial<Aircraft> = {}): Aircraft {
     speed: airframe.cornerSpeed,
     turnRate: 0,
     throttle: 1,
+    hp: 1,
+    gunCooldown: 0,
     ...overrides,
   };
 }
 
-function fly(aircraft: Aircraft, controls: Controls, seconds: number): void {
+function fly(aircraft: Aircraft, controls: FlightControls, seconds: number): void {
   const steps = Math.round(seconds / DT);
   for (let i = 0; i < steps; i++) {
     stepFlight(aircraft, airframe, controls, DT);
@@ -149,7 +151,7 @@ describe('stepFlight', () => {
   it('never leaves the flight envelope, whatever the pilot does', () => {
     const rng = createRng(20260101);
     const aircraft = makeAircraft();
-    let controls: Controls = { turn: 0, throttle: 1 };
+    let controls: FlightControls = { turn: 0, throttle: 1 };
     for (let tick = 0; tick < 30000; tick++) {
       // Change the inputs at random moments, including wild out-of-range values.
       if (nextFloat(rng) < 0.03) {
@@ -175,5 +177,59 @@ describe('dragCoefficient', () => {
   it('balances full thrust at top speed', () => {
     const drag = dragCoefficient(airframe) * airframe.maxSpeed * airframe.maxSpeed;
     expect(drag).toBeCloseTo(airframe.thrust, 9);
+  });
+});
+
+describe('passing', () => {
+  it('sees a head-on collision coming', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    const other = makeAircraft({ x: 600, y: 0, heading: Math.PI, speed: 300 });
+    const pass = passing(self, other);
+    expect(pass.seconds).toBeCloseTo(1, 9);
+    expect(Math.hypot(pass.x, pass.y)).toBeCloseTo(0, 6);
+  });
+
+  it('knows which side an aircraft on a parallel, opposite course will pass on', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    const other = makeAircraft({ x: 600, y: 80, heading: Math.PI, speed: 300 });
+    const pass = passing(self, other);
+    expect(pass.x).toBeCloseTo(0, 6);
+    expect(pass.y).toBeCloseTo(80, 6);
+  });
+
+  it('has nothing to report about an aircraft flying alongside', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0.4, speed: 300 });
+    const other = makeAircraft({ x: 30, y: -50, heading: 0.4, speed: 300 });
+    expect(passing(self, other)).toEqual({ seconds: 0, x: 30, y: -50 });
+  });
+
+  it('allows for the other aircraft turning', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    const straight = makeAircraft({ x: 500, y: 0, heading: Math.PI, speed: 300 });
+    // The same aircraft, but turning right. Flying west, its right is up the screen (-y).
+    const turning = { ...straight, turnRate: 1.5 };
+
+    expect(Math.abs(passing(self, straight).y)).toBeLessThan(1e-6);
+    expect(passing(self, turning).y).toBeLessThan(-40);
+  });
+
+  it('matches where a turning aircraft really ends up', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 280 });
+    const other = makeAircraft({ x: 400, y: 60, heading: 2.9, speed: 320, turnRate: 1.2 });
+    const predicted = passing(self, other);
+
+    // Fly both for the predicted time: one straight, one holding its turn.
+    const steps = Math.round(predicted.seconds / DT);
+    for (let i = 0; i < steps; i++) {
+      self.x += Math.cos(self.heading) * self.speed * DT;
+      self.y += Math.sin(self.heading) * self.speed * DT;
+      other.heading += other.turnRate * DT;
+      other.x += Math.cos(other.heading) * other.speed * DT;
+      other.y += Math.sin(other.heading) * other.speed * DT;
+    }
+    // Close enough to steer by: within a few units after half a second of flight.
+    expect(Math.hypot(other.x - self.x - predicted.x, other.y - self.y - predicted.y)).toBeLessThan(
+      15,
+    );
   });
 });

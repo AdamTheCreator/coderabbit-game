@@ -1,6 +1,7 @@
 import { IDLE_THRUST, ONE_G } from './config';
-import { approach, clamp, wrapAngle } from './math';
-import type { Aircraft, Airframe, Controls } from './types';
+import type { ClosestApproach } from './math';
+import { approach, clamp, closestApproach, wrapAngle } from './math';
+import type { Aircraft, Airframe, FlightControls } from './types';
 
 /**
  * Best turn rate (rad/s) the airframe can hold at `speed`.
@@ -40,7 +41,7 @@ function finiteOr(value: number, fallback: number): number {
 export function stepFlight(
   aircraft: Aircraft,
   airframe: Airframe,
-  controls: Controls,
+  controls: FlightControls,
   dt: number,
 ): void {
   const stick = clamp(finiteOr(controls.turn, 0), -1, 1);
@@ -72,4 +73,36 @@ export function stepFlight(
 
   aircraft.x += Math.cos(aircraft.heading) * aircraft.speed * dt;
   aircraft.y += Math.sin(aircraft.heading) * aircraft.speed * dt;
+}
+
+/**
+ * Closest approach of `other` to `self`, if `self` flies straight and `other`
+ * covers the next `seconds` along the chord of its current turn.
+ */
+function approachAlongChord(self: Aircraft, other: Aircraft, seconds: number): ClosestApproach {
+  // Over a turn of angle A, an aircraft ends up displaced along its heading
+  // plus A/2, by sin(A/2) / (A/2) of the distance it flew.
+  const swing = clamp((other.turnRate * seconds) / 2, -Math.PI / 2, Math.PI / 2);
+  const shrink = swing === 0 ? 1 : Math.sin(swing) / swing;
+  const heading = other.heading + swing;
+  const speed = other.speed * shrink;
+  return closestApproach(
+    other.x - self.x,
+    other.y - self.y,
+    Math.cos(heading) * speed - Math.cos(self.heading) * self.speed,
+    Math.sin(heading) * speed - Math.sin(self.heading) * self.speed,
+  );
+}
+
+/**
+ * How `other` will pass `self`: how soon they are closest, and where `other`
+ * is at that moment relative to `self`. Assumes `self` flies straight on and
+ * `other` keeps turning as it is now.
+ */
+export function passing(self: Aircraft, other: Aircraft): ClosestApproach {
+  const straight = approachAlongChord(self, other, 0);
+  if (other.turnRate === 0 || straight.seconds <= 0) return straight;
+  // A turning aircraft does not go where its nose points. Predict again, with
+  // the path it will actually cover in the time the first guess gave.
+  return approachAlongChord(self, other, straight.seconds);
 }

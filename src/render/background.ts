@@ -218,3 +218,21 @@ export function createVignette(ctx: CanvasRenderingContext2D, view: View): Canva
   gradient.addColorStop(1, 'rgb(2 10 20 / 55%)');
   return gradient;
 }
+
+/** A red glow at the screen edges, shown briefly when the player's jet is hit. */
+export function createDamageTint(ctx: CanvasRenderingContext2D, view: View): CanvasGradient {
+  const centreX = view.width / 2;
+  const centreY = view.height / 2;
+  const outer = Math.hypot(centreX, centreY);
+  const gradient = ctx.createRadialGradient(
+    centreX,
+    centreY,
+    outer * 0.35,
+    centreX,
+    centreY,
+    outer,
+  );
+  gradient.addColorStop(0, 'rgb(255 40 30 / 0%)');
+  gradient.addColorStop(1, 'rgb(255 40 30 / 60%)');
+  return gradient;
+}
