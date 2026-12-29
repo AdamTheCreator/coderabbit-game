@@ -12,6 +12,7 @@
   --shield: #6fd0ff;
   --twin: #ff8ad8;
   --agility: #b8a4ff;
+  --missiles: #d4ff5a;
   --panel: rgb(4 18 32 / 55%);
   --ink: #04121f;
 
@@ -167,6 +168,16 @@ body {
   background: var(--shield);
 }
 
+#hud-missiles.is-armed {
+  color: var(--missiles);
+  text-shadow: 0 0 8px rgb(212 255 90 / 40%);
+}
+
+.pips-missiles .pip-on {
+  border-color: var(--missiles);
+  background: var(--missiles);
+}
+
 /* A boost that is running: seconds left, and a bar that runs down with it. */
 .hud-boost-twin {
   --boost: var(--twin);
@@ -273,6 +284,10 @@ body {
 
 .hud-notice[data-kind='agility'] {
   color: var(--agility);
+}
+
+.hud-notice[data-kind='missiles'] {
+  color: var(--missiles);
 }
 
 .hud-hint {
@@ -455,6 +470,10 @@ kbd {
 
 .tip-agility {
   color: var(--agility);
+}
+
+.tip-missiles {
+  color: var(--missiles);
 }
 
 #screen-over h2 {

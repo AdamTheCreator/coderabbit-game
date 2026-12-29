@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { playerRounds, snapshot, watchForProblems } from './support';
 
 /*
- * Smoke tests: does the real, built game start, fly, shoot and pause?
+ * Smoke tests: does the real, built game start, fly, shoot, launch and pause?
  */
 
 test('shows the title screen while the demo pilot flies behind it', async ({ page }) => {
@@ -69,6 +69,53 @@ test('launches, answers the controls and pauses', async ({ page }) => {
   await page.keyboard.press('KeyP');
   await expect(page.getByTestId('screen-paused')).toBeHidden();
   await expect.poll(async () => (await snapshot(page)).world.tick).toBeGreaterThan(frozen);
+
+  expect(problems).toEqual([]);
+});
+
+test('F sends one missile for each press, however long it is held', async ({ page }) => {
+  const problems = watchForProblems(page);
+  await page.goto('/?seed=7');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await snapshot(page)).mode).toBe('playing');
+
+  // A missile needs a bandit to go after: wait for the first one to arrive.
+  await expect
+    .poll(async () => (await snapshot(page)).world.bandits.length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  const carried = (await snapshot(page)).world.player.missiles;
+  expect(carried).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId('hud-missiles')).toHaveText(String(carried));
+
+  await page.keyboard.down('KeyF');
+  await expect.poll(async () => (await snapshot(page)).world.player.missiles).toBe(carried - 1);
+  await expect(page.getByTestId('hud-missiles')).toHaveText(String(carried - 1));
+
+  // The key stays down until the missile has run the bandit down. Checked on every frame,
+  // so that the count is read at that moment, before the jet can collect what the bandit left.
+  const kill = await page.waitForFunction(
+    () => {
+      const world = window.__ALERT_FIVE__?.state();
+      return world && world.kills > 0 ? { carried: world.player.missiles } : null;
+    },
+    null,
+    { timeout: 10_000 },
+  );
+  // No second missile left while the key was held.
+  expect(await kill.jsonValue()).toEqual({ carried: carried - 1 });
+
+  // Let go, and press again once there is something to send the next one after.
+  await page.keyboard.up('KeyF');
+  await expect
+    .poll(async () => (await snapshot(page)).world.bandits.length, { timeout: 10_000 })
+    .toBeGreaterThan(0);
+  await page.keyboard.down('KeyF');
+  await page.waitForFunction(
+    () => (window.__ALERT_FIVE__?.state().missiles.length ?? 0) > 0,
+    null,
+    { timeout: 10_000 },
+  );
+  await page.keyboard.up('KeyF');
 
   expect(problems).toEqual([]);
 });

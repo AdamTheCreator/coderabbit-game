@@ -4,8 +4,8 @@ import { snapshot, watchForProblems } from './support';
 
 /*
  * Combat, end to end: bandits arrive, shots land, the score is kept, pickups
- * are collected, boosts run their time, a flight ends, and the same seed
- * replays the same flight.
+ * are collected, boosts run their time, missiles leave their rails, a flight
+ * ends, and the same seed replays the same flight.
  *
  * These fast-forward the simulation (`timescale`) and use fixed seeds, so
  * each takes a few seconds and plays out the same way every time.
@@ -46,6 +46,8 @@ function hudAndWorld(page: Page) {
       hullPips: count('#hud-hull-pips .pip:not([hidden])'),
       hullPipsLit: count('#hud-hull-pips .pip-on'),
       shieldPipsLit: count('#hud-shield-pips .pip-on'),
+      missiles: text('hud-missiles'),
+      missilePipsLit: count('#hud-missile-pips .pip-on'),
       /** The word for a pickup just collected, or '' when none is showing. */
       notice: notice && !notice.hidden ? (notice.textContent ?? '') : '',
       boosts: { twin: boost('twin'), agility: boost('agility') },
@@ -113,6 +115,7 @@ test('bandits arrive, get shot down, and the HUD keeps score', async ({ page }) 
   expect(reading.bandits).toBe(String(reading.world.bandits.length));
   expect(reading.hull).toBe(String(reading.world.player.hp));
   expect(reading.shield).toBe(String(reading.world.player.shield));
+  expect(reading.missiles).toBe(String(reading.world.player.missiles));
 
   expect(problems).toEqual([]);
 });
@@ -127,7 +130,7 @@ test('the jet collects what a downed bandit leaves behind, and the HUD shows it'
   // The word for it is only up for a moment, so look often.
   await expect
     .poll(async () => (await hudAndWorld(page)).notice, { intervals: [100], timeout: 20_000 })
-    .toMatch(/^(REPAIR|ARMOUR \+1|SHIELD|TWIN CANNON|AGILITY)$/);
+    .toMatch(/^(REPAIR|ARMOUR \+1|SHIELD|TWIN CANNON|AGILITY|MISSILES)$/);
 
   const reading = await hudAndWorld(page);
   const { player } = reading.world;
@@ -140,6 +143,8 @@ test('the jet collects what a downed bandit leaves behind, and the HUD shows it'
   expect(reading.hullPipsLit).toBe(player.hp);
   expect(reading.shield).toBe(String(player.shield));
   expect(reading.shieldPipsLit).toBe(player.shield);
+  expect(reading.missiles).toBe(String(player.missiles));
+  expect(reading.missilePipsLit).toBe(player.missiles);
   expectBoostRowsToMatch(reading);
 
   expect(problems).toEqual([]);
@@ -150,8 +155,8 @@ test('a boost shows on the HUD while it runs, counts down, and goes when it is s
 }) => {
   const problems = watchForProblems(page);
   // On this seed the pilot collects a twin cannon and then agility in the first ten seconds,
-  // and nothing more for the rest of the first minute.
-  await page.goto('/?seed=74&autopilot=1&timescale=3');
+  // and no other boost for the rest of the first minute.
+  await page.goto('/?seed=458&autopilot=1&timescale=3');
 
   const none = await hudAndWorld(page);
   expect(none.world.player.boosts).toEqual({ twin: 0, agility: 0 });
@@ -189,6 +194,44 @@ test('a boost shows on the HUD while it runs, counts down, and goes when it is s
   );
   expect(spent.world.player.hp).toBeGreaterThan(0);
   expectBoostRowsToMatch(spent);
+
+  expect(problems).toEqual([]);
+});
+
+test('the pilot sends its missiles after bandits, and the HUD counts them off the rails', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page);
+  // On this seed the pilot has sent both of the missiles it took off with a quarter of a
+  // minute in, and collects no more in the first minute.
+  await page.goto('/?seed=13&autopilot=1&timescale=2');
+
+  // Once the world has taken a step, the HUD has been drawn from it.
+  const start = await lookUntil(page, ({ world }) => world.tick > 0, 5_000);
+  expect(start.world.player.missiles).toBeGreaterThan(0);
+  expect(start.world.missiles).toEqual([]);
+  expect(start.missiles).toBe(String(start.world.player.missiles));
+  expect(start.missilePipsLit).toBe(start.world.player.missiles);
+  await expect(page.getByTestId('hud-missiles')).toHaveClass(/is-armed/);
+
+  // A missile is in the air for a second or so: look often.
+  const flying = await lookUntil(page, ({ world }) => world.missiles.length > 0, 20_000);
+  expect(flying.world.player.missiles).toBeLessThan(start.world.player.missiles);
+  expect(flying.missiles).toBe(String(flying.world.player.missiles));
+  expect(flying.missilePipsLit).toBe(flying.world.player.missiles);
+  // Each one is after a bandit that is in the sky.
+  const inTheSky = flying.world.bandits.map((bandit) => bandit.id);
+  for (const missile of flying.world.missiles) {
+    expect(inTheSky).toContain(missile.targetId);
+  }
+
+  const empty = await lookUntil(page, ({ world }) => world.player.missiles === 0, 20_000);
+  expect(empty.missiles).toBe('0');
+  expect(empty.missilePipsLit).toBe(0);
+  await expect(page.getByTestId('hud-missiles')).not.toHaveClass(/is-armed/);
+  // They were not wasted: the pilot only sends one when it is outnumbered.
+  expect(empty.world.kills).toBeGreaterThanOrEqual(2);
+  expect(empty.world.player.hp).toBeGreaterThan(0);
 
   expect(problems).toEqual([]);
 });
@@ -237,8 +280,8 @@ test('being shot down ends the flight, and the same seed replays it exactly', as
 
 test('the demo starts again after the demo pilot is shot down', async ({ page }) => {
   const problems = watchForProblems(page);
-  // A seed on which the demo pilot does not last long, pickups and all.
-  await page.goto('/?seed=1&timescale=16');
+  // A seed on which the demo pilot does not last long, pickups, boosts and missiles and all.
+  await page.goto('/?seed=173&timescale=16');
 
   // Checked on every frame, because the wreck is only on screen for a moment at this speed.
   // The tick is read in the same look at the page that sees the wreck: a second look could

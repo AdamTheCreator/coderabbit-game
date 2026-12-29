@@ -1,5 +1,12 @@
 import { BOOST_KINDS } from '../sim/boosts';
-import { ARMOUR_MAX_HP, BOOST_TICKS, PLAYER_AIRFRAME, SHIELD_POINTS, ticks } from '../sim/config';
+import {
+  ARMOUR_MAX_HP,
+  BOOST_TICKS,
+  MISSILE_CAPACITY,
+  PLAYER_AIRFRAME,
+  SHIELD_POINTS,
+  ticks,
+} from '../sim/config';
 import { gLoad } from '../sim/flight';
 import type { PickupKind, SimEvent, World } from '../sim/types';
 import { requireElement, textSlot } from './dom';
@@ -75,6 +82,7 @@ export function createHud(doc: Document): Hud {
   const bandits = textSlot(requireElement(doc, 'hud-bandits', HTMLElement));
   const hull = requireElement(doc, 'hud-hull', HTMLElement);
   const shield = requireElement(doc, 'hud-shield', HTMLElement);
+  const missiles = requireElement(doc, 'hud-missiles', HTMLElement);
   const banner = requireElement(doc, 'hud-banner', HTMLElement);
   const notice = requireElement(doc, 'hud-notice', HTMLElement);
 
@@ -86,6 +94,11 @@ export function createHud(doc: Document): Hud {
     doc,
     requireElement(doc, 'hud-shield-pips', HTMLElement),
     SHIELD_POINTS,
+  );
+  const missilePips = addPips(
+    doc,
+    requireElement(doc, 'hud-missile-pips', HTMLElement),
+    MISSILE_CAPACITY,
   );
 
   // One row for each boost, shown only while the jet has it.
@@ -101,6 +114,7 @@ export function createHud(doc: Document): Hud {
   let shownHull = -1;
   let shownMaxHull = -1;
   let shownShield = -1;
+  let shownMissiles = -1;
   let bannerUntil = 0;
   let noticeUntil = 0;
 
@@ -143,6 +157,14 @@ export function createHud(doc: Document): Hud {
         shield.classList.toggle('is-up', player.shield > 0);
         shieldPips.forEach((pip, index) => {
           pip.classList.toggle('pip-on', index < player.shield);
+        });
+      }
+      if (player.missiles !== shownMissiles) {
+        shownMissiles = player.missiles;
+        missiles.textContent = String(player.missiles);
+        missiles.classList.toggle('is-armed', player.missiles > 0);
+        missilePips.forEach((pip, index) => {
+          pip.classList.toggle('pip-on', index < player.missiles);
         });
       }
       for (const boost of boosts) {

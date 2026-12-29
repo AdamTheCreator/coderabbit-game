@@ -69,6 +69,13 @@
             <span id="hud-shield-pips" class="pips pips-shield" aria-hidden="true"></span>
           </dd>
         </div>
+        <div class="hud-row">
+          <dt>MISSILES</dt>
+          <dd>
+            <span id="hud-missiles" data-testid="hud-missiles">0</span>
+            <span id="hud-missile-pips" class="pips pips-missiles" aria-hidden="true"></span>
+          </dd>
+        </div>
         <div
           id="hud-twin-row"
           class="hud-row hud-boost hud-boost-twin"
@@ -106,7 +113,7 @@
         <p id="hud-notice" class="hud-notice" data-testid="hud-notice" role="status" hidden></p>
         <p class="hud-hint" data-testid="hud-hint">
           A&nbsp;/&nbsp;D&nbsp;turn&nbsp;&middot; W&nbsp;/&nbsp;S&nbsp;throttle&nbsp;&middot;
-          Space&nbsp;fire&nbsp;&middot; P&nbsp;pause
+          Space&nbsp;fire&nbsp;&middot; F&nbsp;missile&nbsp;&middot; P&nbsp;pause
         </p>
       </div>
     </div>
@@ -129,6 +136,10 @@
             <dd>Fire</dd>
           </div>
           <div>
+            <dt><kbd>F</kbd></dt>
+            <dd>Missile</dd>
+          </div>
+          <div>
             <dt><kbd>P</kbd> or <kbd>Esc</kbd></dt>
             <dd>Pause</dd>
           </div>
@@ -136,8 +147,9 @@
         <p class="tip" data-testid="title-tip">
           A bandit you shoot down may leave something behind. Fly through it:
           <span class="tip-repair">repair</span>, <span class="tip-armour">armour</span>, a
-          <span class="tip-shield">shield</span>, a <span class="tip-twin">twin cannon</span> or
-          <span class="tip-agility">tighter turns</span>.
+          <span class="tip-shield">shield</span>, a <span class="tip-twin">twin cannon</span>,
+          <span class="tip-agility">tighter turns</span> or more
+          <span class="tip-missiles">missiles</span>.
         </p>
         <button id="button-launch" class="button" type="button" data-testid="button-launch">
           Launch <span class="button-key">Enter</span>
