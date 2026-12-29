@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autopilot } from './autopilot';
-import { CRUISE_THROTTLE, PLAYER_AIRFRAME, PLAYER_MAX_HP, ticks } from './config';
+import { BOOST_KINDS } from './boosts';
+import { BOOST_TICKS, CRUISE_THROTTLE, PLAYER_AIRFRAME, PLAYER_MAX_HP, ticks } from './config';
 import { createRng, nextRange } from './rng';
 import { emptySky, makeBandit, makePickup } from './testing';
 import type { World } from './types';
@@ -123,10 +124,13 @@ describe('autopilot', () => {
     expect(autopilot(world).throttle).toBe(CRUISE_THROTTLE);
   });
 
-  it('collects a pickup wherever it lies, when the sky is clear', () => {
+  it('collects a pickup wherever it lies, when the sky is clear, with agility or without', () => {
     const rng = createRng(77);
-    for (let trial = 0; trial < 80; trial++) {
+    for (let trial = 0; trial < 160; trial++) {
       const world = damagedInEmptySky();
+      // Every other jet has the agility boost, which changes the circle it can turn in.
+      const agile = trial % 2 === 1;
+      if (agile) world.player.boosts.agility = BOOST_TICKS.agility;
       const bearing = nextRange(rng, -Math.PI, Math.PI);
       const distance = nextRange(rng, 40, 700);
       world.pickups.push(
@@ -139,7 +143,8 @@ describe('autopilot', () => {
         expect(controls.fire).toBe(false);
         taken = step(world, controls).some((event) => event.type === 'pickup-taken');
       }
-      expect(taken, `${distance.toFixed(0)} u away, bearing ${bearing.toFixed(2)}`).toBe(true);
+      const where = `${distance.toFixed(0)} u away, bearing ${bearing.toFixed(2)}`;
+      expect(taken, `${where}, ${agile ? 'agile' : 'plain'}`).toBe(true);
     }
   });
 
@@ -152,6 +157,27 @@ describe('autopilot', () => {
     // Further out on the same side, a turn gets there.
     world.pickups = [makePickup({ x: 0, y: 400 })];
     expect(autopilot(world).turn).toBe(1);
+  });
+
+  it('with agility, turns straight in on a pickup the plain jet has to fly past first', () => {
+    const world = damagedInEmptySky();
+    // Off the right wing, inside the plain jet's turning circle but outside the agile one's.
+    world.pickups.push(makePickup({ x: 0, y: 175 }));
+    expect(autopilot(world).turn).toBe(0);
+
+    world.player.boosts.agility = BOOST_TICKS.agility;
+    expect(autopilot(world).turn).toBe(1);
+  });
+
+  it('goes for a boost it has a use for, and leaves alone one it has only just started', () => {
+    for (const kind of BOOST_KINDS) {
+      const world = emptySky();
+      world.pickups.push(makePickup({ kind, x: 0, y: 400 }));
+      expect(autopilot(world).turn, kind).toBe(1);
+
+      world.player.boosts[kind] = BOOST_TICKS[kind];
+      expect(autopilot(world), `${kind}, fresh`).toEqual(IDLING);
+    }
   });
 
   it('leaves alone a pickup the jet has no use for', () => {

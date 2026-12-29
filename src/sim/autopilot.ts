@@ -1,8 +1,9 @@
-import { CRUISE_THROTTLE, DT, PICKUP_REACH, PLAYER_AIRFRAME, PLAYER_GUN, gunRange } from './config';
+import { playerAirframe } from './boosts';
+import { CRUISE_THROTTLE, DT, PICKUP_REACH, PLAYER_GUN, gunRange } from './config';
 import { passing, turnRateLimit } from './flight';
 import { angleDiff, clamp, sideOf } from './math';
 import { isUseful } from './pickups';
-import type { Aircraft, Bandit, Controls, Pickup, World } from './types';
+import type { Bandit, Controls, Pickup, PlayerJet, World } from './types';
 
 /** Stick deflection per radian of aiming error. */
 const STEER_GAIN = 4;
@@ -74,8 +75,8 @@ function nearestPickup(world: World): { pickup: Pickup; distance: number } | und
 }
 
 /** Above corner speed the jet turns worse, so the pilot throttles back when a big turn is needed. */
-function throttleFor(player: Aircraft, error: number): number {
-  const tooFast = player.speed > PLAYER_AIRFRAME.cornerSpeed;
+function throttleFor(player: PlayerJet, error: number): number {
+  const tooFast = player.speed > playerAirframe(player).cornerSpeed;
   return tooFast && Math.abs(error) > 0.5 ? 0.3 : 1;
 }
 
@@ -86,14 +87,14 @@ function throttleFor(player: Aircraft, error: number): number {
  * towards it: the jet would circle it until it sank. So the pilot flies
  * straight on until the pickup is outside that circle, and turns then.
  */
-function flyTo(player: Aircraft, pickup: Pickup): Controls {
+function flyTo(player: PlayerJet, pickup: Pickup): Controls {
   const dx = pickup.x - player.x;
   const dy = pickup.y - player.y;
   const error = angleDiff(player.heading, Math.atan2(dy, dx));
 
   // Centre of the circle the jet would fly if it turned towards the pickup now.
   const side = error < 0 ? -1 : 1;
-  const radius = (player.speed / turnRateLimit(PLAYER_AIRFRAME, player.speed)) * TURN_MARGIN;
+  const radius = (player.speed / turnRateLimit(playerAirframe(player), player.speed)) * TURN_MARGIN;
   const centreX = -Math.sin(player.heading) * radius * side;
   const centreY = Math.cos(player.heading) * radius * side;
   const inside = Math.hypot(dx - centreX, dy - centreY) < radius - PICKUP_REACH / 2;
