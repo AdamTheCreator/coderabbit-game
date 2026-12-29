@@ -27,10 +27,10 @@ Open <http://localhost:5173>.
 | `P` or `Esc`       | Pause                |
 | `Enter`            | Launch, or fly again |
 
-Bandits arrive in waves: one at first, then one more each wave. Each makes a firing pass, breaks
-away and comes back. Red chevrons at the edge of the screen point at bandits you cannot see. Your
-hull takes five hits, and clearing a wave repairs one. A collision destroys the bandit and costs
-you two.
+Bandits arrive in waves: one at first, then one more each wave, up to eight. Each makes a firing
+pass, breaks away and comes back. Red chevrons at the edge of the screen point at bandits you
+cannot see. Your hull takes five hits, and clearing a wave repairs one. A collision destroys the
+bandit and costs you two.
 
 Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
 g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long

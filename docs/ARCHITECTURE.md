@@ -62,7 +62,8 @@ changes every seeded replay.
 
 1. The player's jet flies and fires.
 2. Each bandit thinks, flies and fires, in the order they appear in the world.
-3. Cannon rounds move, and hits are resolved.
+3. Cannon rounds that were already in the air move, and hits are resolved. A round fired in step 1
+   or 2 waits at the muzzle and starts moving on the next tick.
 4. Collisions between the player and bandits are resolved.
 5. Destroyed bandits are removed. If that was the last one, the wave is complete.
 6. Waves: bandits left far behind are brought back; the next wave counts down or arrives.
@@ -89,7 +90,9 @@ inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed
 
 - **Cannon.** A round is a point with a velocity and a lifetime in ticks. It flies straight, and
   can only hit the other side. A round covers about as much ground in one tick as its target is
-  wide, so a hit is tested against the whole path flown that tick, not just the end point.
+  wide, and the target moves too. So a hit is tested against the whole of both paths that tick,
+  not just where they end: the round's path as seen from the target, which makes the target a
+  circle standing still. With several bandits on its path, a round hits the first one it reaches.
 - **Hull.** Each hit costs one hull point. The player has five and a bandit three. Clearing a wave
   repairs one of the player's.
 - **Collisions.** A bandit whose centre comes within `RAM_DISTANCE` of the player's is destroyed
@@ -113,7 +116,10 @@ A bandit is in one of two modes (`src/sim/ai.ts`):
 Both bandits and the built-in pilot avoid collisions the same way: work out where the other
 aircraft will be at the moment the two are closest (`passing` in `src/sim/flight.ts`), and turn
 away from that side. Turning away from where the other aircraft is now is not enough: on crossing
-courses it steers the two together.
+courses it steers the two together. Nor is a straight line enough for an aircraft that is turning:
+one whose nose points away may be curving back across the path. When a straight line says the two
+are moving apart, `passing` follows the other aircraft round its turn for up to a second to see
+whether it comes back.
 
 The built-in pilot (`src/sim/autopilot.ts`) is a pure function from the world to `Controls`. It
 flies the title-screen demo and the automated tests, through exactly the interface a player has.
