@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { autopilot } from './autopilot';
-import { CRUISE_THROTTLE, PLAYER_AIRFRAME, ticks } from './config';
-import { emptySky, makeBandit } from './testing';
+import { CRUISE_THROTTLE, PLAYER_AIRFRAME, PLAYER_MAX_HP, ticks } from './config';
+import { createRng, nextRange } from './rng';
+import { emptySky, makeBandit, makePickup } from './testing';
+import type { World } from './types';
 import { cloneWorld, createWorld, isOver, step } from './world';
 
 /** Lets the autopilot fly one world until it is shot down or `seconds` pass. */
@@ -12,6 +14,16 @@ function flyOut(seed: number, seconds: number) {
   }
   return world;
 }
+
+/** An empty sky and a jet with hull missing, so it has a use for a repair. */
+function damagedInEmptySky(): World {
+  const world = emptySky();
+  world.player.hp = PLAYER_MAX_HP - 2;
+  return world;
+}
+
+/** What the pilot does with nothing to chase and nothing to collect, at the start of a flight. */
+const IDLING = { turn: 0, throttle: CRUISE_THROTTLE, fire: false };
 
 describe('autopilot', () => {
   it('only ever gives controls a pilot could give', () => {
@@ -37,6 +49,13 @@ describe('autopilot', () => {
 
     expect(autopilot(world)).toEqual(autopilot(world));
     expect(world).toEqual(before);
+
+    // The same goes for a world with a pickup to think about.
+    const clearSky = damagedInEmptySky();
+    clearSky.pickups.push(makePickup({ x: 200, y: 150 }));
+    const untouched = cloneWorld(clearSky);
+    expect(autopilot(clearSky)).toEqual(autopilot(clearSky));
+    expect(clearSky).toEqual(untouched);
   });
 
   it('weaves gently and holds its fire while the sky is empty', () => {
@@ -104,6 +123,76 @@ describe('autopilot', () => {
     expect(autopilot(world).throttle).toBe(CRUISE_THROTTLE);
   });
 
+  it('collects a pickup wherever it lies, when the sky is clear', () => {
+    const rng = createRng(77);
+    for (let trial = 0; trial < 80; trial++) {
+      const world = damagedInEmptySky();
+      const bearing = nextRange(rng, -Math.PI, Math.PI);
+      const distance = nextRange(rng, 40, 700);
+      world.pickups.push(
+        makePickup({ x: Math.cos(bearing) * distance, y: Math.sin(bearing) * distance }),
+      );
+
+      let taken = false;
+      for (let tick = 0; tick < ticks(7) && !taken; tick++) {
+        const controls = autopilot(world);
+        expect(controls.fire).toBe(false);
+        taken = step(world, controls).some((event) => event.type === 'pickup-taken');
+      }
+      expect(taken, `${distance.toFixed(0)} u away, bearing ${bearing.toFixed(2)}`).toBe(true);
+    }
+  });
+
+  it('flies on past a pickup inside its turning circle, instead of circling it', () => {
+    const world = damagedInEmptySky();
+    // Just off the right wing: closer than the jet can turn.
+    world.pickups.push(makePickup({ x: 0, y: 60 }));
+    expect(autopilot(world).turn).toBe(0);
+
+    // Further out on the same side, a turn gets there.
+    world.pickups = [makePickup({ x: 0, y: 400 })];
+    expect(autopilot(world).turn).toBe(1);
+  });
+
+  it('leaves alone a pickup the jet has no use for', () => {
+    const world = emptySky();
+    world.pickups.push(makePickup({ kind: 'repair', x: 0, y: 300 }));
+    expect(autopilot(world)).toEqual(IDLING);
+  });
+
+  it('leaves alone a pickup that will sink before the jet can get there', () => {
+    const world = damagedInEmptySky();
+    world.pickups.push(makePickup({ x: 600, y: 0, ticksLeft: ticks(1) }));
+    expect(autopilot(world)).toEqual(IDLING);
+
+    world.pickups = [makePickup({ x: 600, y: 0, ticksLeft: ticks(8) })];
+    expect(autopilot(world)).not.toEqual(IDLING);
+  });
+
+  it('stays in the fight unless a pickup is much nearer than the bandit', () => {
+    const world = damagedInEmptySky();
+    world.bandits.push(makeBandit({ x: 400, y: 0, heading: 0, speed: world.player.speed }));
+    const fighting = autopilot(world);
+    expect(fighting.fire).toBe(true);
+
+    // Off to the right and not much nearer than the bandit: ignored.
+    world.pickups.push(makePickup({ x: 200, y: 250 }));
+    expect(autopilot(world)).toEqual(fighting);
+
+    // Well inside half the bandit's distance: worth the detour.
+    world.pickups = [makePickup({ x: 120, y: 120 })];
+    const detour = autopilot(world);
+    expect(detour.turn).toBeGreaterThan(0);
+    expect(detour.fire).toBe(false);
+  });
+
+  it('still dodges a bandit while on its way to a pickup', () => {
+    const world = damagedInEmptySky();
+    world.bandits.push(makeBandit({ x: 120, y: 15, heading: Math.PI }));
+    world.pickups.push(makePickup({ x: 40, y: 30 }));
+    expect(autopilot(world)).toEqual({ turn: -1, throttle: 1, fire: false });
+  });
+
   it('wins some fights: it shoots bandits down on nearly every seed', () => {
     let flightsWithKills = 0;
     let kills = 0;
@@ -114,5 +203,12 @@ describe('autopilot', () => {
     }
     expect(flightsWithKills).toBeGreaterThanOrEqual(8);
     expect(kills).toBeGreaterThanOrEqual(20);
+  });
+
+  it('is shot down in the end on every seed: pickups prolong a flight, they do not save it', () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const world = flyOut(seed, 420);
+      expect(isOver(world), `seed ${seed}`).toBe(true);
+    }
   });
 });
