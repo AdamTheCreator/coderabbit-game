@@ -12,9 +12,9 @@ change against something observable.
 ### Bandits lead a turning target
 
 Bandits aim at where the player would be if it flew straight. A player who holds a hard turn is
-rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 165 seconds without
-going after a single pickup. That is longer than the built-in pilot, which fights and collects,
-and lasts about 135.
+rarely hit: over 200 seeds, a pilot who only circles and fires lasts about 185 seconds without
+going after a single pickup or sending a missile. That is longer than the built-in pilot, which
+fights and collects, and lasts about 120.
 
 - A bandit's aim allows for the player's current turn.
 - Circling is no longer the safest thing to do: a test shows a pilot who only circles is shot down
@@ -25,19 +25,15 @@ and lasts about 135.
 A collision destroys the bandit and counts as a kill, with full score, at a cost of two hull
 points. Decide whether that is right, and write the decision down in `docs/ARCHITECTURE.md`.
 
-### More pickups
+### Missiles that can be beaten
 
-Repair, armour, shield, the twin cannon and agility are in. Next:
+The jet's missiles are in. One reaches its bandit about 99 times in 100: a bandit does nothing
+about a missile that is after it.
 
-- **Missiles.** A pickup gives a few missiles (see the next item), and a key launches one. The HUD
-  shows how many are left.
-- The built-in pilot uses what it collects, so the demo shows it and the tests exercise it.
-
-### Heat-seeking missiles and flares
-
-- A second weapon with limited ammunition that tracks a bandit within a seeker cone.
-- Bandits can fire missiles too; the player can drop flares to break the lock.
-- A lock tone or HUD cue before launch, and a warning when one is inbound.
+- A bandit that a missile is chasing breaks away from it, and a hard enough break gets clear.
+- Before a missile is sent, the HUD or the view shows which bandit it would go for.
+- Bandits can send missiles too. The player has a warning when one is on its way, and something to
+  do about it, such as flares.
 
 ### Afterburner and fuel
 
@@ -56,12 +52,15 @@ Repair, armour, shield, the twin cannon and agility are in. Next:
 
 - Waves get harder at a rate that keeps a new player alive for about two minutes and a good one
   for about ten. Tune with numbers in `src/sim/config.ts`, backed by autopilot statistics.
-- Starting point: over 40 seeds the built-in pilot lasts about 135 seconds, shoots down 19 bandits
-  and reaches wave 6. With only repair, armour and shield to collect it lasted about 170 seconds
-  and reached wave 7: a boost in the draw is a repair or a shield that is not, and a twin cannon
-  clears a wave sooner, which brings the next, larger one sooner. Before pickups it lasted about
-  75 seconds. A pilot who flies straight and never fires lasts about 35 seconds, and pickups do
-  nothing for it.
+- Starting point: over 200 seeds the built-in pilot lasts about 120 seconds, shoots down 21
+  bandits, reaches wave 7 and scores about 4,000. Before missiles it lasted about 135 seconds,
+  shot down 19, reached wave 6 and scored about 3,700: a missile clears a wave sooner, which
+  brings the next, larger one sooner, and a missile pickup in the draw is a repair or a shield
+  that is not. The same held for the boosts: with only repair, armour and shield to collect the
+  pilot lasted about 170 seconds. Before pickups it lasted about 75 seconds. A pilot who flies
+  straight and never fires lasts about 35 seconds, and pickups do nothing for it.
+- The first waves go by quickly now: the built-in pilot is into wave 4 after about 20 seconds.
+  Decide whether the early waves should arrive more slowly, or the later ones hold more.
 
 ## Feel
 

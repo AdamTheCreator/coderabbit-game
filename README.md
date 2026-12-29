@@ -24,6 +24,7 @@ Open <http://localhost:5173>.
 | `A` `D` or `←` `→` | Turn                 |
 | `W` `S` or `↑` `↓` | Throttle             |
 | `Space`            | Fire the cannon      |
+| `F`                | Send a missile       |
 | `P` or `Esc`       | Pause                |
 | `Enter`            | Launch, or fly again |
 
@@ -43,12 +44,19 @@ cannot see.
 | Shield (blue)      | Takes the next three hits in place of the hull        |
 | Twin cannon (pink) | For 12 seconds every shot is two rounds, side by side |
 | Agility (violet)   | For 12 seconds the jet turns tighter and faster       |
+| Missiles (lime)    | Two more missiles, up to the four the jet can carry   |
 
-The last two are boosts. While one runs, the HUD shows the seconds it has left and a ring round the
+The twin cannon and agility are boosts. While one runs, the HUD shows the seconds it has left and a ring round the
 jet runs down like a clock. Collecting a boost you already have starts it again from full.
 
-You are only left pickups your jet has a use for: no repair while the hull is whole, and no boost
-you have more than half of left.
+You are only left pickups your jet has a use for: no repair while the hull is whole, no boost you
+have more than half of left, and no missiles while the rails are full.
+
+The jet takes off with two missiles. `F` sends one after the bandit it can reach soonest, and a
+missile destroys the bandit it reaches, whatever hull that bandit has left. One press sends one
+missile: to send the next, let go and press again. With no bandit in the sky a missile stays on its
+rail. A bandit that a missile is chasing is marked with four corners, and a second missile goes for
+a bandit that has none after it.
 
 Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
 g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long
