@@ -1,0 +1,15 @@
+id: no-inner-html
+language: typescript
+severity: warning
+message: Set textContent, or build elements, instead of assigning HTML strings.
+note: >-
+  Assigning to innerHTML or outerHTML parses a string as markup. If any part
+  of that string ever comes from outside the code (a URL parameter, a saved
+  score name) it becomes a script-injection hole.
+files:
+  - src/**
+rule:
+  any:
+    - pattern: $ELEMENT.innerHTML = $VALUE
+    - pattern: $ELEMENT.outerHTML = $VALUE
+    - pattern: $ELEMENT.insertAdjacentHTML($$$ARGS)

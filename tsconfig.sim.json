@@ -1,0 +1,13 @@
+{
+  // The simulation is compiled a second time WITHOUT the DOM library.
+  // If code under src/sim touches window, document, performance or any other
+  // browser API, this project fails to typecheck. That is the point.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/sim"],
+  // Tests are checked by tsconfig.json; they may use Node and Vitest types.
+  "exclude": ["src/sim/**/*.test.ts"]
+}

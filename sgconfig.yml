@@ -1,0 +1,4 @@
+# Lets `npx @ast-grep/cli scan` find the house rules locally.
+# CodeRabbit finds them through reviews.tools.ast-grep.rule_dirs in .coderabbit.yaml.
+ruleDirs:
+  - rules

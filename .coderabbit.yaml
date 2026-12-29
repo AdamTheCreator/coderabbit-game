@@ -1,0 +1,370 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit configuration for Alert Five.
+#
+# Schema V2. A V2 file has no `version` key; adding one makes editors and the
+# CodeRabbit CLI reject the file.
+#
+# This file REPLACES the settings in the CodeRabbit web app for this repository
+# (inheritance is off), so everything the factory relies on is written down here
+# and goes through review like any other change.
+#
+# A broken file does not fail a review. CodeRabbit quietly falls back to its
+# defaults and only says so in the review summary. `npm run validate:coderabbit`
+# (also run in CI) checks this file against the published schema to catch that.
+#
+# What each block is for, and which step of the plan turns it up, is in
+# docs/ROADMAP.md. How the loops fit together is in docs/FACTORY.md.
+
+language: en-US
+tone_instructions: >-
+  Be direct. Lead with the defect, then the fix. No praise or filler. Coding
+  agents act on these comments, so name the file, the rule that was broken and
+  the exact change you want.
+early_access: false
+inheritance: false
+
+reviews:
+  # chill posts critical, major and minor findings. Try `assertive` on one pull
+  # request with `@coderabbitai review --with-config` before changing it here.
+  profile: chill
+
+  # ---- What the review posts ------------------------------------------------
+  high_level_summary: true
+  review_status: true
+  # Lists which guidelines, tools and learnings each review used. The agents
+  # read this to check the review actually saw the rules.
+  review_details: true
+  commit_status: true
+  # If the review itself errors, the commit status fails instead of passing.
+  fail_commit_status: true
+  changed_files_summary: true
+  sequence_diagrams: true
+  estimate_code_review_effort: true
+  assess_linked_issues: true
+  related_issues: true
+  related_prs: true
+  enable_prompt_for_ai_agents: true
+  suggested_reviewers: false
+  in_progress_fortune: false
+  poem: false
+
+  # ---- Labels on pull requests (input for the Triage queue) -----------------
+  suggested_labels: true
+  auto_apply_labels: true
+  labeling_instructions:
+    - label: sim
+      instructions: >-
+        The pull request changes the deterministic simulation under src/sim
+        (flight model, weapons, AI, waves, random numbers).
+    - label: presentation
+      instructions: >-
+        The pull request changes drawing, HUD, screens, styles or input:
+        src/render, src/ui, src/input, src/style.css or index.html.
+    - label: factory
+      instructions: >-
+        The pull request changes how the repository is built, checked or
+        reviewed: .coderabbit.yaml, .coderabbit/, .github/, AGENTS.md,
+        CLAUDE.md, rules/, scripts/, or lint, TypeScript and test configuration.
+    - label: dependencies
+      instructions: The pull request changes package.json or package-lock.json.
+    - label: balance
+      instructions: >-
+        The pull request only changes gameplay numbers in src/sim/config.ts,
+        with no change to logic.
+    - label: docs
+      instructions: The pull request changes only Markdown documentation.
+
+  # ---- Which pull requests get reviewed -------------------------------------
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    # Agents push often. After this many reviewed commits CodeRabbit pauses
+    # until someone comments `@coderabbitai resume`.
+    auto_pause_after_reviewed_commits: 5
+    drafts: false
+    ignore_title_keywords:
+      - WIP
+      - '[skip review]'
+
+  # ---- Which files get reviewed ---------------------------------------------
+  # Build output, node_modules and lockfiles are already excluded by default.
+  path_filters:
+    # A vendored copy of CodeRabbit's own schema, used by the validator.
+    - '!scripts/schema/**'
+
+  # ---- Rules for specific paths ---------------------------------------------
+  # AGENTS.md is picked up automatically as a code guideline. These are the
+  # sharper, per-path points the reviewer must not miss.
+  path_instructions:
+    - path: 'src/sim/**'
+      instructions: |
+        This is the deterministic simulation. Report each of these as a defect:
+        - Math.random, Date, performance, timers, or any browser or Node API.
+        - An import from src/render, src/ui, src/input or src/game.
+        - State that is not plain, serialisable data: classes, Map, Set,
+          functions or closures stored in the World.
+        - Mutable state at module level. All state lives in the World that is
+          passed to step().
+        - A time step other than the fixed DT.
+        - A change to the order of work inside step(), or to how many random
+          numbers are drawn, that the pull request description does not call
+          out. Either one changes every seeded replay.
+        Every change in behaviour needs a test in the colocated *.test.ts file.
+    - path: 'src/sim/**/*.test.ts'
+      instructions: |
+        Prefer tests of invariants and properties (determinism, limits never
+        exceeded, symmetry) over hard-coded golden numbers that break whenever
+        a constant is tuned. Random test input must come from the seeded
+        generator in src/sim/rng.ts. Flag tests that can pass without
+        exercising the behaviour they are named after.
+    - path: 'src/render/**'
+      instructions: |
+        Rendering only reads the World. Report as a defect any code here that
+        mutates the World, decides a gameplay outcome, or draws from the
+        World's random generator (nextFloat, nextRange, nextInt): that would
+        change the simulation depending on frame rate.
+        Also check for canvas state that leaks (globalAlpha, transforms,
+        save without restore) and for avoidable allocation inside per-frame
+        loops.
+    - path: 'src/{ui,game,input}/**'
+      instructions: |
+        The HUD is made of page elements so that people, screen readers and
+        tests can read it. Flag HUD values moved into canvas drawing, and
+        `data-testid` values or `window.__ALERT_FIVE__` members that are
+        renamed or removed without the end-to-end tests being updated.
+        The debug hook must stay read-only: it hands out copies.
+    - path: 'e2e/**'
+      instructions: |
+        End-to-end tests read the game through window.__ALERT_FIVE__ and page
+        elements, never through pixels or screenshots. Flag fixed sleeps where
+        expect.poll would do, and tests that do not assert the page reported
+        no errors.
+    - path: '.github/workflows/**'
+      instructions: |
+        Require least-privilege `permissions`, third-party actions pinned to a
+        full commit SHA, `persist-credentials: false` on checkout, and no
+        `pull_request_target` workflow that checks out pull request code.
+    - path: '{.coderabbit.yaml,.coderabbit/**,AGENTS.md,CLAUDE.md,eslint.config.js,tsconfig*.json,rules/**,scripts/**}'
+      instructions: |
+        These files are the factory's guardrails. Treat a change that weakens
+        a check as a major finding unless the pull request description says
+        what is being relaxed and why. Weakening includes: turning a tool off,
+        lowering a check from error to warning, removing a lint rule,
+        widening an ignore list, or excluding more paths from review.
+
+  # ---- How risky is a merge? (used by Merge Risk and by Triage) -------------
+  merge_risk_instructions: |
+    Weigh risk for this repository as follows.
+
+    Higher risk:
+    - A change to the order of work inside step() in src/sim, or to how many
+      random numbers are drawn. It silently changes every seeded replay.
+    - A change to src/sim logic without a matching test change.
+    - A change that loosens a guardrail: .coderabbit.yaml, .coderabbit/,
+      .github/workflows, eslint.config.js, tsconfig*.json, rules/, scripts/,
+      AGENTS.md.
+    - A new runtime dependency. The game ships with none.
+
+    Lower risk:
+    - A cosmetic change confined to src/render or src/style.css.
+    - Number-only tuning in src/sim/config.ts with the tests still passing.
+    - Documentation only.
+
+  # ---- Approvals -------------------------------------------------------------
+  # Off for now: CodeRabbit comments but never approves or requests changes.
+  # Step 4 in docs/ROADMAP.md turns this on together with a GitHub ruleset.
+  auto_approvals:
+    enabled: false
+    # Keeps the author of a pull request (human or agent) from using
+    # `@coderabbitai approve` to skip the checks below.
+    allow_author_approval: false
+
+  # ---- Pre-merge checks -----------------------------------------------------
+  # All start as warnings. A warning is reported but blocks nothing.
+  pre_merge_checks:
+    title:
+      mode: warning
+      requirements: |
+        Conventional Commits: `type(scope): summary`.
+        Types: feat, fix, perf, refactor, test, docs, chore, ci, build.
+        Scope is optional: sim, render, ui, input, game, factory, deps.
+        Imperative mood, 72 characters or fewer, no full stop at the end.
+    description:
+      mode: warning
+    issue_assessment:
+      mode: warning
+    docstrings:
+      mode: 'off'
+    # Custom checks read the diff and the pull request text. They cannot run
+    # code. Whether they run depends on the plan; see docs/FACTORY.md.
+    custom_checks:
+      - name: Deterministic simulation
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Applies only when the pull request changes files under src/sim.
+          Pass when nothing under src/sim uses Math.random, Date,
+          performance, timers, the DOM or any other browser or Node API, and
+          nothing under src/sim imports from src/render, src/ui, src/input or
+          src/game.
+          Fail otherwise and name each file and line.
+          Pass when the pull request does not touch src/sim.
+      - name: Simulation changes carry tests
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Applies only when the pull request changes non-test TypeScript files
+          under src/sim in a way that changes behaviour.
+          Pass when the same pull request adds or changes a test under
+          src/sim that exercises the changed behaviour.
+          Fail when behaviour under src/sim changes and no test does.
+          Pass for pure renames, comments and type-only changes.
+      - name: Guardrail changes are explained
+        mode: warning
+        uses_linked_issues: false
+        instructions: |
+          Applies only when the pull request changes .coderabbit.yaml, any
+          file under .coderabbit/, .github/, rules/ or scripts/, or AGENTS.md,
+          CLAUDE.md, eslint.config.js or any tsconfig*.json.
+          Pass when the pull request description states which guardrail
+          changes and why.
+          Fail when such a file changes and the description does not mention
+          it, or when a check is weakened without a stated reason.
+
+  # ---- One-click follow-ups offered on a pull request -----------------------
+  finishing_touches:
+    autofix:
+      enabled: true
+    unit_tests:
+      enabled: true
+    docstrings:
+      enabled: true
+    simplify:
+      enabled: true
+
+  # ---- Linters and scanners CodeRabbit runs itself --------------------------
+  # CI (.github/workflows/ci.yml) runs format, ESLint, tsc, tests and the
+  # build. Everything below runs inside the review. Do not add these scanners
+  # to CI as well: CodeRabbit skips several of them when it sees them there.
+  tools:
+    github-checks:
+      enabled: true
+    eslint:
+      enabled: true
+    # ESLint and Prettier are this project's linter and formatter.
+    biome:
+      enabled: false
+    oxc:
+      enabled: false
+    ast-grep:
+      essential_rules: true
+      rule_dirs:
+        - rules
+    opengrep:
+      enabled: true
+    gitleaks:
+      enabled: true
+    trufflehog:
+      enabled: true
+    osvScanner:
+      enabled: true
+    actionlint:
+      enabled: true
+    zizmor:
+      enabled: true
+    markdownlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    htmlhint:
+      enabled: true
+    stylelint:
+      enabled: true
+    languagetool:
+      enabled: true
+      level: default
+
+chat:
+  auto_reply: true
+  art: false
+
+knowledge_base:
+  web_search:
+    enabled: true
+  # AGENTS.md and CLAUDE.md are detected automatically. This adds the
+  # architecture notes.
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - docs/ARCHITECTURE.md
+  # A reply to a review comment can teach CodeRabbit a new preference
+  # (a "learning"). Agents reply too, so new learnings wait this many days,
+  # during which a person can reject them in the web app.
+  learnings:
+    scope: local
+    approval_delay: 2
+  issues:
+    scope: local
+  pull_requests:
+    scope: local
+
+code_generation:
+  docstrings:
+    language: en-US
+    path_instructions:
+      - path: 'src/**/*.ts'
+        instructions: |
+          TSDoc comments. Say why, not what. Always give units for numbers:
+          world units (u), u/s, radians, seconds or ticks.
+  unit_tests:
+    path_instructions:
+      - path: 'src/**/*.ts'
+        instructions: |
+          Use Vitest. Put tests next to the source as <name>.test.ts.
+          Prefer invariants and properties over golden numbers. Random input
+          comes from the seeded generator in src/sim/rng.ts, never from
+          Math.random. Do not mock the simulation; build a World with
+          createWorld(seed) and call step().
+
+issue_enrichment:
+  # The docs say enrichment is on by default; the schema says off. Be explicit.
+  auto_enrich:
+    enabled: true
+  planning:
+    enabled: true
+    auto_planning:
+      enabled: true
+      # An issue gets an implementation plan when someone adds `plan-me`.
+      labels:
+        - plan-me
+        - '!no-plan'
+  labeling:
+    auto_apply_labels: true
+    labeling_instructions:
+      - label: bug
+        instructions: The game does something other than what was intended.
+      - label: enhancement
+        instructions: A new feature, or an improvement to an existing one.
+      - label: balance
+        instructions: >-
+          Gameplay feels too easy, too hard or unfair, and the fix is likely
+          to be a change of numbers rather than of logic.
+      - label: tech-debt
+        instructions: >-
+          Internal clean-up with no change players would notice: refactors,
+          test gaps, tooling.
+      - label: factory
+        instructions: >-
+          About how the repository is built, checked, reviewed or automated,
+          rather than about the game.
+      - label: needs-repro
+        instructions: >-
+          A bug report that gives neither the seed shown on the pause screen
+          nor steps to reproduce.
+
+verify:
+  # Off for now: each Verify run spends credits. Step 5 in docs/ROADMAP.md
+  # sets up the environment (see .coderabbit/verify/) and turns this on.
+  auto_verify:
+    enabled: false

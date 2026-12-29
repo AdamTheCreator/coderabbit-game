@@ -1,0 +1,11 @@
+id: sim-no-math-random
+language: typescript
+severity: error
+message: Use the seeded generator in src/sim/rng.ts. Math.random makes a run impossible to replay.
+note: >-
+  The simulation must give the same result for the same seed and inputs.
+  Draw random numbers with nextFloat, nextRange or nextInt on world.rng.
+files:
+  - src/sim/**
+rule:
+  pattern: Math.random($$$ARGS)

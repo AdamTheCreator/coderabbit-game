@@ -1,0 +1,14 @@
+id: sim-no-wall-clock
+language: typescript
+severity: error
+message: The simulation has no wall clock. Use world.tick and DT instead.
+note: >-
+  Reading real time makes the simulation depend on how fast the machine is,
+  so the same seed and inputs would no longer give the same result.
+files:
+  - src/sim/**
+rule:
+  any:
+    - pattern: Date.now($$$ARGS)
+    - pattern: new Date($$$ARGS)
+    - pattern: performance.now($$$ARGS)

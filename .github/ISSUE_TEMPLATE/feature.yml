@@ -1,0 +1,28 @@
+name: Feature or improvement
+description: Something the game or the factory should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal
+      description: What should a player (or a maintainer) be able to do afterwards?
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: Checks a reviewer can tick. Keep them observable, for example "the HUD shows remaining fuel".
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Constraints, ideas, things that are out of scope.
+    validations:
+      required: false

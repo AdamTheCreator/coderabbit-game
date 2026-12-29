@@ -1,0 +1,70 @@
+# Alert Five
+
+A top-down jet combat game for the browser, and a testbed for building software with an agentic
+factory: coding agents write the changes, and [CodeRabbit](https://www.coderabbit.ai) reviews,
+triages, verifies and maintains them.
+
+"Alert five" is the readiness state where a fighter sits fuelled and armed, able to launch within
+five minutes.
+
+## Play
+
+```bash
+npm ci
+```
+
+```bash
+npm run dev
+```
+
+Open <http://localhost:5173>.
+
+| Key                | Action   |
+| ------------------ | -------- |
+| `A` `D` or `←` `→` | Turn     |
+| `W` `S` or `↑` `↓` | Throttle |
+| `P` or `Esc`       | Pause    |
+| `Enter`            | Launch   |
+
+Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
+g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long
+turning fight ends slow.
+
+### URL options
+
+| Option         | Effect                                                        |
+| -------------- | ------------------------------------------------------------- |
+| `?seed=42`     | Fixes the world, so a flight can be replayed. Any text works. |
+| `?autopilot=1` | Skips the title screen; the built-in pilot flies.             |
+| `?timescale=8` | Fast-forwards the simulation (1 to 16).                       |
+
+The pause screen shows the seed of the current flight. Quote it in bug reports.
+
+## Develop
+
+```bash
+npm run check
+```
+
+```bash
+npm run e2e
+```
+
+`check` runs formatting, lint, typecheck, unit tests, the CodeRabbit config check and the build.
+`e2e` runs browser tests against the production build.
+
+The one rule that shapes everything: `src/sim` is a deterministic simulation with no browser APIs.
+The same seed and the same inputs always give the same result. That is what lets coding agents and
+CodeRabbit test the game without a human watching. The full set of rules is in
+[AGENTS.md](AGENTS.md).
+
+## The factory
+
+| Document                                     | What it covers                                               |
+| -------------------------------------------- | ------------------------------------------------------------ |
+| [docs/FACTORY.md](docs/FACTORY.md)           | The build, triage and maintenance loops, and the guardrails  |
+| [docs/ROADMAP.md](docs/ROADMAP.md)           | The step-by-step plan, and what each step teaches            |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the game is put together                                 |
+| [docs/BACKLOG.md](docs/BACKLOG.md)           | Features waiting to become issues                            |
+| [AGENTS.md](AGENTS.md)                       | Rules for coding agents and for the reviewer                 |
+| [.coderabbit.yaml](.coderabbit.yaml)         | CodeRabbit's configuration, with the reason for each setting |

@@ -1,0 +1,21 @@
+id: presentation-no-sim-rng
+language: typescript
+severity: error
+message: Only the simulation may draw from the world's random generator.
+note: >-
+  Calling nextFloat, nextRange or nextInt from drawing, HUD or input code
+  advances world.rng once per frame instead of once per simulation step, so
+  the game would play out differently at different frame rates. For looks,
+  use hash2 from src/render/hash.ts.
+files:
+  - src/render/**
+  - src/ui/**
+  - src/input/**
+# Tests build their random input with their own seeded generator, as AGENTS.md asks.
+ignores:
+  - src/**/*.test.ts
+rule:
+  any:
+    - pattern: nextFloat($$$ARGS)
+    - pattern: nextRange($$$ARGS)
+    - pattern: nextInt($$$ARGS)
