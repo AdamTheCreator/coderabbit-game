@@ -1,4 +1,4 @@
-import { IDLE_THRUST, ONE_G } from './config';
+import { DT, IDLE_THRUST, ONE_G, TURN_LOOK_AHEAD_TICKS } from './config';
 import type { ClosestApproach } from './math';
 import { approach, clamp, closestApproach, wrapAngle } from './math';
 import type { Aircraft, Airframe, FlightControls } from './types';
@@ -95,14 +95,64 @@ function approachAlongChord(self: Aircraft, other: Aircraft, seconds: number): C
 }
 
 /**
+ * Where `other` is relative to `self` after `seconds`, if `self` flies
+ * straight on and `other` holds its speed and its turn.
+ */
+function relativeAfter(self: Aircraft, other: Aircraft, seconds: number): ClosestApproach {
+  // The chord again. It gives the exact position however far round the turn
+  // goes, so the angle needs no limit here.
+  const swing = (other.turnRate * seconds) / 2;
+  const flown = other.speed * seconds * (swing === 0 ? 1 : Math.sin(swing) / swing);
+  const own = self.speed * seconds;
+  return {
+    seconds,
+    x: other.x - self.x + Math.cos(other.heading + swing) * flown - Math.cos(self.heading) * own,
+    y: other.y - self.y + Math.sin(other.heading + swing) * flown - Math.sin(self.heading) * own,
+  };
+}
+
+/**
+ * The next time a turning `other` stops closing on `self`, found by following
+ * its path a tick at a time. Looks no further ahead than
+ * `TURN_LOOK_AHEAD_TICKS`: if the gap is still closing by then, the answer is
+ * the end of the look-ahead. Null if the gap does not close at all.
+ */
+function approachAlongTurn(self: Aircraft, other: Aircraft): ClosestApproach | null {
+  let pass = relativeAfter(self, other, 0);
+  let gapSquared = pass.x * pass.x + pass.y * pass.y;
+  let closing = false;
+  for (let tick = 1; tick <= TURN_LOOK_AHEAD_TICKS; tick++) {
+    const next = relativeAfter(self, other, tick * DT);
+    const nextGapSquared = next.x * next.x + next.y * next.y;
+    if (nextGapSquared < gapSquared) {
+      closing = true;
+    } else if (closing) {
+      // The gap has just stopped closing: it was smallest a tick ago.
+      return pass;
+    }
+    pass = next;
+    gapSquared = nextGapSquared;
+  }
+  return closing ? pass : null;
+}
+
+/**
  * How `other` will pass `self`: how soon they are closest, and where `other`
  * is at that moment relative to `self`. Assumes `self` flies straight on and
  * `other` keeps turning as it is now.
+ *
+ * `seconds` is 0 when there is no pass to come: the two are moving apart, and
+ * no turn brings `other` back within the look-ahead.
  */
 export function passing(self: Aircraft, other: Aircraft): ClosestApproach {
   const straight = approachAlongChord(self, other, 0);
-  if (other.turnRate === 0 || straight.seconds <= 0) return straight;
-  // A turning aircraft does not go where its nose points. Predict again, with
-  // the path it will actually cover in the time the first guess gave.
-  return approachAlongChord(self, other, straight.seconds);
+  if (other.turnRate === 0) return straight;
+  if (straight.seconds > 0) {
+    // A turning aircraft does not go where its nose points. Predict again, with
+    // the path it will actually cover in the time the first guess gave.
+    return approachAlongChord(self, other, straight.seconds);
+  }
+  // Its nose points away, so a straight line says it is leaving. Its turn may
+  // still bring it back across the path.
+  return approachAlongTurn(self, other) ?? straight;
 }

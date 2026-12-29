@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT, PLAYER_AIRFRAME } from './config';
+import { DT, PLAYER_AIRFRAME, TURN_LOOK_AHEAD_TICKS } from './config';
 import { dragCoefficient, gLoad, passing, stepFlight, turnRateLimit } from './flight';
 import { createRng, nextFloat, nextRange } from './rng';
 import type { Aircraft, FlightControls } from './types';
@@ -180,6 +180,25 @@ describe('dragCoefficient', () => {
   });
 });
 
+/**
+ * Where `other` really is relative to `self` after `seconds`, if `self` flies
+ * straight on and `other` flies round the circle its turn describes.
+ */
+function reallyAfter(self: Aircraft, other: Aircraft, seconds: number): { x: number; y: number } {
+  const radius = other.speed / other.turnRate;
+  const heading = other.heading + other.turnRate * seconds;
+  return {
+    x:
+      other.x +
+      radius * (Math.sin(heading) - Math.sin(other.heading)) -
+      (self.x + Math.cos(self.heading) * self.speed * seconds),
+    y:
+      other.y -
+      radius * (Math.cos(heading) - Math.cos(other.heading)) -
+      (self.y + Math.sin(self.heading) * self.speed * seconds),
+  };
+}
+
 describe('passing', () => {
   it('sees a head-on collision coming', () => {
     const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
@@ -219,7 +238,10 @@ describe('passing', () => {
     const predicted = passing(self, other);
 
     // Fly both for the predicted time: one straight, one holding its turn.
+    expect(Number.isFinite(predicted.seconds)).toBe(true);
     const steps = Math.round(predicted.seconds / DT);
+    // A prediction of "no time at all" would pass the check below without flying anywhere.
+    expect(steps).toBeGreaterThan(0);
     for (let i = 0; i < steps; i++) {
       self.x += Math.cos(self.heading) * self.speed * DT;
       self.y += Math.sin(self.heading) * self.speed * DT;
@@ -231,5 +253,115 @@ describe('passing', () => {
     expect(Math.hypot(other.x - self.x - predicted.x, other.y - self.y - predicted.y)).toBeLessThan(
       15,
     );
+  });
+
+  it('sees an aircraft that is flying away turn back across the path', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    // Off the right wing with its nose pointing slightly away, but turning left.
+    const other = makeAircraft({ x: 0, y: 40, heading: 0.1, speed: 300, turnRate: -1.5 });
+
+    // Flying straight it would only get further away.
+    expect(passing(self, { ...other, turnRate: 0 }).seconds).toBe(0);
+
+    // Holding its turn it crosses just behind, half a second from now.
+    const pass = passing(self, other);
+    expect(pass.seconds).toBeCloseTo(0.483, 2);
+    expect(Math.hypot(pass.x, pass.y)).toBeCloseTo(8.6, 0);
+    expect(pass.x).toBeLessThan(0);
+  });
+
+  it('has nothing to report about a turn that does not bring the aircraft back', () => {
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    const leaving = makeAircraft({ x: 0, y: 40, heading: 0.1, speed: 300 });
+
+    // Turning further away.
+    expect(passing(self, { ...leaving, turnRate: 1.5 })).toEqual({ seconds: 0, x: 0, y: 40 });
+    // Turning back, but so gently that it is still opening the gap when the look-ahead ends.
+    expect(passing(self, { ...leaving, heading: 0.5, turnRate: -0.3 })).toEqual({
+      seconds: 0,
+      x: 0,
+      y: 40,
+    });
+  });
+
+  it('reports the end of the look-ahead if the gap is still closing by then', () => {
+    const lookAhead = TURN_LOOK_AHEAD_TICKS * DT;
+    const self = makeAircraft({ x: 0, y: 0, heading: 0, speed: 300 });
+    // Well out to the right, turning back in slowly: it would cross long after the look-ahead.
+    const other = makeAircraft({ x: 0, y: 200, heading: 0.3, speed: 300, turnRate: -0.8 });
+
+    const pass = passing(self, other);
+    expect(pass.seconds).toBeCloseTo(lookAhead, 9);
+    const atTheEnd = reallyAfter(self, other, lookAhead);
+    expect(pass.x).toBeCloseTo(atTheEnd.x, 6);
+    expect(pass.y).toBeCloseTo(atTheEnd.y, 6);
+
+    // The gap was opening at first, and is still closing a tick after the look-ahead.
+    const gap = (seconds: number) => {
+      const { x, y } = reallyAfter(self, other, seconds);
+      return Math.hypot(x, y);
+    };
+    expect(gap(DT)).toBeGreaterThan(gap(0));
+    expect(gap(lookAhead + DT)).toBeLessThan(gap(lookAhead));
+  });
+
+  it('reports the next real pass, or none, whenever a straight line says "moving apart"', () => {
+    const rng = createRng(20260102);
+    // Room for the two ways of working out a position to differ in the last digits.
+    const slack = 1e-6;
+    let passes = 0;
+    let nothing = 0;
+
+    for (let i = 0; i < 3000; i++) {
+      const self = makeAircraft({
+        heading: nextRange(rng, -Math.PI, Math.PI),
+        speed: nextRange(rng, 120, 420),
+      });
+      const other = makeAircraft({
+        x: nextRange(rng, -300, 300),
+        y: nextRange(rng, -300, 300),
+        heading: nextRange(rng, -Math.PI, Math.PI),
+        speed: nextRange(rng, 110, 420),
+        turnRate: nextRange(rng, 0.2, 2.6) * (nextFloat(rng) < 0.5 ? -1 : 1),
+      });
+      if (passing(self, { ...other, turnRate: 0 }).seconds > 0) continue;
+
+      const pass = passing(self, other);
+      const gapAtTick = (tick: number) => {
+        const { x, y } = reallyAfter(self, other, tick * DT);
+        return Math.hypot(x, y);
+      };
+
+      if (pass.seconds === 0) {
+        // Nothing to report: the gap must not close at any point in the look-ahead.
+        for (let tick = 1; tick <= TURN_LOOK_AHEAD_TICKS; tick++) {
+          expect(gapAtTick(tick)).toBeGreaterThan(gapAtTick(tick - 1) - slack);
+        }
+        nothing += 1;
+        continue;
+      }
+
+      // A pass is where the aircraft really is at that moment...
+      const passTick = Math.round(pass.seconds / DT);
+      expect(passTick).toBeLessThanOrEqual(TURN_LOOK_AHEAD_TICKS);
+      const really = reallyAfter(self, other, pass.seconds);
+      expect(Math.hypot(pass.x - really.x, pass.y - really.y)).toBeLessThan(slack);
+      // ...once the gap starts to close it goes on closing until then...
+      let closing = false;
+      for (let tick = 1; tick <= passTick; tick++) {
+        if (gapAtTick(tick) < gapAtTick(tick - 1) - slack) closing = true;
+        else expect(closing).toBe(false);
+      }
+      expect(closing).toBe(true);
+      // ...and, unless the look-ahead ran out first, it opens again straight afterwards.
+      if (passTick < TURN_LOOK_AHEAD_TICKS) {
+        expect(gapAtTick(passTick + 1)).toBeGreaterThan(gapAtTick(passTick) - slack);
+      }
+      passes += 1;
+    }
+
+    // The sample must contain plenty of both outcomes to mean anything.
+    expect(passes).toBeGreaterThan(200);
+    expect(nothing).toBeGreaterThan(200);
   });
 });

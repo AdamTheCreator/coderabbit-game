@@ -28,6 +28,14 @@ export const CRUISE_THROTTLE = 0.7;
 export const ONE_G = 75.58;
 
 /**
+ * How far ahead (ticks) a pilot follows the path of an aircraft that is
+ * turning, to see whether the turn brings it back in. Long enough for the
+ * tightest turn to come nearly half-way round, short enough that the turn has
+ * probably not changed by then.
+ */
+export const TURN_LOOK_AHEAD_TICKS = ticks(1);
+
+/**
  * The player's jet.
  *
  * Turn rate is limited by lift below corner speed and by structural g above
