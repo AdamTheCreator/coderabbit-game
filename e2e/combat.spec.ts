@@ -103,10 +103,17 @@ test('the demo starts again after the demo pilot is shot down', async ({ page })
   await page.goto('/?seed=11&timescale=16');
 
   // Checked on every frame, because the wreck is only on screen for a moment at this speed.
-  await page.waitForFunction(() => window.__ALERT_FIVE__?.state().player.hp === 0, null, {
-    timeout: 20_000,
-  });
-  const wreckedAt = (await snapshot(page)).world.tick;
+  // The tick is read in the same look at the page that sees the wreck: a second look could
+  // come after the restart, and would then read the new world's tick.
+  const wreck = await page.waitForFunction(
+    () => {
+      const world = window.__ALERT_FIVE__?.state();
+      return world?.player.hp === 0 ? { tick: world.tick } : null;
+    },
+    null,
+    { timeout: 20_000 },
+  );
+  const { tick: wreckedAt } = (await wreck.jsonValue()) as { tick: number };
 
   await expect.poll(async () => (await snapshot(page)).world.tick).toBeLessThan(wreckedAt);
   const fresh = await snapshot(page);
