@@ -265,11 +265,17 @@ describe('once the player is destroyed', () => {
 describe('cloneWorld', () => {
   it('makes an independent copy', () => {
     const world = run(createWorld(3), scriptedControls(6, 300));
+    // The copy is only put to the test if there is something in every part of the world.
+    expect(world.bandits.length).toBeGreaterThan(0);
+    expect(world.bullets.length).toBeGreaterThan(0);
+
     const copy = cloneWorld(world);
     expect(copy).toEqual(world);
 
+    // Step the original. Nothing in the copy may move with it, however deep.
+    const before = JSON.stringify(copy);
     step(world, { turn: 1, throttle: 1, fire: true });
-    expect(copy.tick).toBe(300);
+    expect(JSON.stringify(copy)).toBe(before);
     expect(copy).not.toEqual(world);
   });
 });
