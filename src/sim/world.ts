@@ -11,6 +11,7 @@ import {
 } from './config';
 import { stepFlight } from './flight';
 import { distanceSquared } from './math';
+import { dropPickup, stepPickups } from './pickups';
 import { createRng, nextRange } from './rng';
 import type { Controls, SimEvent, World } from './types';
 import { completeWave, stepWaves } from './waves';
@@ -33,9 +34,12 @@ export function createWorld(seed: number): World {
       throttle: CRUISE_THROTTLE,
       hp: PLAYER_MAX_HP,
       gunCooldown: 0,
+      maxHp: PLAYER_MAX_HP,
+      shield: 0,
     },
     bandits: [],
     bullets: [],
+    pickups: [],
     nextId: 1,
     wave: 0,
     waveTicks: FIRST_WAVE_TICKS,
@@ -61,13 +65,25 @@ function resolveRamming(world: World, events: SimEvent[]): void {
   }
 }
 
-/** Removes destroyed bandits, and completes the wave if that was the last of them. */
+/**
+ * Removes destroyed bandits. If that was the last of them, the wave is
+ * complete. Each bandit may leave a pickup where it went down, and the last
+ * one of a wave always does.
+ */
 function clearDestroyed(world: World, events: SimEvent[]): void {
-  if (!world.bandits.some((bandit) => bandit.hp <= 0)) return;
+  const destroyed = world.bandits.filter((bandit) => bandit.hp <= 0);
+  if (destroyed.length === 0) return;
   world.bandits = world.bandits.filter((bandit) => bandit.hp > 0);
-  if (world.bandits.length === 0) {
+  const waveCleared = world.bandits.length === 0;
+
+  // The wave's repair comes first, so that what is left behind suits the jet as it then is.
+  if (waveCleared) {
     completeWave(world, events);
   }
+  destroyed.forEach((bandit, index) => {
+    const certain = waveCleared && index === destroyed.length - 1;
+    dropPickup(world, bandit.x, bandit.y, certain, events);
+  });
 }
 
 /**
@@ -99,6 +115,7 @@ export function step(world: World, controls: Controls): SimEvent[] {
   stepBandits(world, events);
   stepBullets(world, events, start);
   resolveRamming(world, events);
+  stepPickups(world, events);
   clearDestroyed(world, events);
   stepWaves(world, events);
 

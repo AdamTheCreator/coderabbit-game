@@ -80,6 +80,14 @@ export interface Aircraft {
   gunCooldown: number;
 }
 
+/** The player's jet: an aircraft, plus what pickups have added to it. */
+export interface PlayerJet extends Aircraft {
+  /** Hull points the jet can hold. Armour raises it. */
+  maxHp: number;
+  /** Shield points left. Damage comes off the shield before it reaches the hull. */
+  shield: number;
+}
+
 /**
  * What a bandit is trying to do.
  * - attack: turn to bring the guns onto the player
@@ -113,14 +121,39 @@ export interface Bullet {
 }
 
 /**
+ * What a pickup does for the player.
+ * - repair: gives back some hull
+ * - armour: raises the number of hull points the jet can hold
+ * - shield: takes the next few points of damage in place of the hull
+ */
+export type PickupKind = 'repair' | 'armour' | 'shield';
+
+/** Something a destroyed bandit left behind. It floats where it fell until collected or sunk. */
+export interface Pickup {
+  /** Unique within a world. Lets the renderer follow one pickup between steps. */
+  id: number;
+  x: number;
+  y: number;
+  kind: PickupKind;
+  /** Ticks left before it sinks. */
+  ticksLeft: number;
+}
+
+/**
  * Something that happened during a step, for the renderer, the HUD and (one
  * day) sound. Events carry everything needed to show them; they are not
  * stored in the world.
+ *
+ * `hit` on the player means the hull was damaged. A blow the shield took
+ * whole is a `shield-hit` and nothing else.
  */
 export type SimEvent =
   | { type: 'shot'; team: Team; x: number; y: number; heading: number }
   | { type: 'hit'; team: Team; x: number; y: number }
+  | { type: 'shield-hit'; x: number; y: number }
   | { type: 'destroyed'; team: Team; x: number; y: number; heading: number }
+  | { type: 'pickup-dropped'; kind: PickupKind; x: number; y: number }
+  | { type: 'pickup-taken'; kind: PickupKind; x: number; y: number }
   | { type: 'wave-started'; wave: number; bandits: number }
   | { type: 'wave-cleared'; wave: number };
 
@@ -132,10 +165,11 @@ export interface World {
   /** Number of completed simulation steps. Simulated time is tick * DT. */
   tick: number;
   rng: Rng;
-  player: Aircraft;
+  player: PlayerJet;
   bandits: Bandit[];
   bullets: Bullet[];
-  /** Id the next bandit will get. */
+  pickups: Pickup[];
+  /** Id the next bandit or pickup will get. */
   nextId: number;
   /** Number of the current wave. 0 until the first wave arrives. */
   wave: number;

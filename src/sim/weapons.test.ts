@@ -7,7 +7,9 @@ import {
   PLAYER_AIRFRAME,
   PLAYER_GUN,
   PLAYER_MAX_HP,
+  RAM_DAMAGE,
   SCORE_PER_KILL,
+  SHIELD_POINTS,
   gunRange,
 } from './config';
 import { HANDS_OFF, emptySky, makeBandit } from './testing';
@@ -333,6 +335,43 @@ describe('damage', () => {
     const world = emptySky();
     damagePlayer(world, 99, []);
     expect(world.player.hp).toBe(0);
+  });
+
+  it('a shield takes the blow in place of the hull', () => {
+    const world = emptySky();
+    world.player.shield = SHIELD_POINTS;
+    const events: SimEvent[] = [];
+    damagePlayer(world, 1, events);
+
+    expect(world.player.shield).toBe(SHIELD_POINTS - 1);
+    expect(world.player.hp).toBe(PLAYER_MAX_HP);
+    // The hull was not touched, so there is no hull hit to report.
+    expect(events).toEqual([{ type: 'shield-hit', x: 0, y: 0 }]);
+  });
+
+  it('a blow bigger than the shield goes through to the hull', () => {
+    const world = emptySky();
+    world.player.shield = 1;
+    const events: SimEvent[] = [];
+    damagePlayer(world, RAM_DAMAGE, events);
+
+    expect(world.player.shield).toBe(0);
+    expect(world.player.hp).toBe(PLAYER_MAX_HP - (RAM_DAMAGE - 1));
+    expect(events.map((event) => event.type)).toEqual(['shield-hit', 'hit']);
+  });
+
+  it('a shield can save a jet that is down to its last hull point', () => {
+    const world = emptySky();
+    world.player.hp = 1;
+    world.player.shield = SHIELD_POINTS;
+    for (let hit = 0; hit < SHIELD_POINTS; hit++) damagePlayer(world, 1, []);
+    expect(world.player.hp).toBe(1);
+    expect(world.player.shield).toBe(0);
+
+    const events: SimEvent[] = [];
+    damagePlayer(world, 1, events);
+    expect(world.player.hp).toBe(0);
+    expect(events.map((event) => event.type)).toEqual(['hit', 'destroyed']);
   });
 });
 

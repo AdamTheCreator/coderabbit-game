@@ -130,6 +130,13 @@ describe('completeWave', () => {
     expect(world.player.hp).toBe(PLAYER_MAX_HP);
   });
 
+  it('repairs up to the hull the jet can hold, armour included', () => {
+    const world = emptySky();
+    world.player.maxHp = PLAYER_MAX_HP + 2;
+    completeWave(world, []);
+    expect(world.player.hp).toBe(PLAYER_MAX_HP + WAVE_REPAIR);
+  });
+
   it('does not bring a destroyed player back', () => {
     const world = emptySky();
     world.player.hp = 0;

@@ -1,4 +1,4 @@
-import type { Airframe, Gun } from './types';
+import type { Airframe, Gun, PickupKind } from './types';
 
 /*
  * Every gameplay number lives in this file, so that a change in how the game
@@ -144,6 +144,30 @@ export const BANDIT_AI = {
   separationPush: 0.6,
 } as const;
 
+// ---------- Pickups ----------
+
+/** How often a destroyed bandit leaves a pickup. The last bandit of a wave always leaves one. */
+export const PICKUP_DROP_CHANCE = 0.3;
+/** Ticks a pickup floats before it sinks. */
+export const PICKUP_LIFE_TICKS = ticks(14);
+/** The player collects a pickup by flying this close to it (u). */
+export const PICKUP_REACH = 36;
+/**
+ * How likely each kind is, compared with the others. Only kinds the jet has a
+ * use for at that moment are in the draw.
+ */
+export const PICKUP_WEIGHTS: Readonly<Record<PickupKind, number>> = {
+  repair: 3,
+  shield: 2,
+  armour: 1,
+};
+/** Hull points a repair gives back. */
+export const REPAIR_HP = 2;
+/** The most hull points armour can build the jet up to. */
+export const ARMOUR_MAX_HP = 8;
+/** Shield points a shield gives. A second shield tops the first up: they do not add. */
+export const SHIELD_POINTS = 3;
+
 // ---------- Waves and score ----------
 
 /** Ticks before the first wave arrives. */
@@ -171,3 +195,4 @@ export const LEASH_DISTANCE = 1500;
 
 export const SCORE_PER_KILL = 100;
 export const SCORE_PER_WAVE = 250;
+export const SCORE_PER_PICKUP = 50;

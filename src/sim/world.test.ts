@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ARMOUR_MAX_HP,
   BANDIT_AIRFRAME,
   BANDIT_HP,
   CRUISE_THROTTLE,
   DT,
   MAX_BANDITS,
+  PICKUP_DROP_CHANCE,
   PLAYER_AIRFRAME,
   PLAYER_MAX_HP,
   RAM_DAMAGE,
   RAM_DISTANCE,
+  REPAIR_HP,
   SCORE_PER_KILL,
+  SCORE_PER_PICKUP,
   SCORE_PER_WAVE,
+  SHIELD_POINTS,
   ticks,
 } from './config';
 import { createRng, nextFloat, nextRange } from './rng';
-import { HANDS_OFF, emptySky, makeBandit } from './testing';
+import { HANDS_OFF, emptySky, makeBandit, makePickup } from './testing';
 import type { Controls, SimEvent, World } from './types';
 import { cloneWorld, createWorld, elapsedSeconds, isOver, step } from './world';
 
@@ -63,6 +68,8 @@ describe('createWorld', () => {
       expect(player.heading).toBeLessThanOrEqual(Math.PI);
       expect(player.throttle).toBe(CRUISE_THROTTLE);
       expect(player.hp).toBe(PLAYER_MAX_HP);
+      expect(player.maxHp).toBe(PLAYER_MAX_HP);
+      expect(player.shield).toBe(0);
       expect(isOver(world)).toBe(false);
     }
   });
@@ -71,6 +78,7 @@ describe('createWorld', () => {
     const world = createWorld(6);
     expect(world.bandits).toEqual([]);
     expect(world.bullets).toEqual([]);
+    expect(world.pickups).toEqual([]);
     expect(world.wave).toBe(0);
     expect(world.score).toBe(0);
     expect(world.kills).toBe(0);
@@ -145,20 +153,29 @@ describe('step', () => {
       let wavesCleared = 0;
       let wavesStarted = 0;
       let playerDestroyed = 0;
+      let pickupsDropped = 0;
+      let pickupsTaken = 0;
 
       for (const controls of scriptedControls(seed + 100, ticks(90))) {
         for (const event of step(world, controls)) {
           if (event.type === 'destroyed' && event.team === 'bandit') kills += 1;
           if (event.type === 'destroyed' && event.team === 'player') playerDestroyed += 1;
           if (event.type === 'wave-cleared') wavesCleared += 1;
+          if (event.type === 'pickup-dropped') pickupsDropped += 1;
+          if (event.type === 'pickup-taken') pickupsTaken += 1;
           if (event.type === 'wave-started') {
             wavesStarted += 1;
             expect(event.wave).toBe(wavesStarted);
           }
         }
 
-        expect(world.player.hp).toBeGreaterThanOrEqual(0);
-        expect(world.player.hp).toBeLessThanOrEqual(PLAYER_MAX_HP);
+        const { player } = world;
+        expect(player.hp).toBeGreaterThanOrEqual(0);
+        expect(player.hp).toBeLessThanOrEqual(player.maxHp);
+        expect(player.maxHp).toBeGreaterThanOrEqual(PLAYER_MAX_HP);
+        expect(player.maxHp).toBeLessThanOrEqual(ARMOUR_MAX_HP);
+        expect(player.shield).toBeGreaterThanOrEqual(0);
+        expect(player.shield).toBeLessThanOrEqual(SHIELD_POINTS);
         expect(world.bandits.length).toBeLessThanOrEqual(MAX_BANDITS);
         for (const bandit of world.bandits) {
           // Destroyed bandits are gone by the end of the step.
@@ -168,10 +185,20 @@ describe('step', () => {
         for (const bullet of world.bullets) {
           expect(bullet.ticksLeft).toBeGreaterThan(0);
         }
-        expect(new Set(world.bandits.map((bandit) => bandit.id)).size).toBe(world.bandits.length);
+        for (const pickup of world.pickups) {
+          expect(pickup.ticksLeft).toBeGreaterThan(0);
+        }
+        // Bandits and pickups share one run of ids.
+        const ids = [...world.bandits, ...world.pickups].map((thing) => thing.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        // No pickup is collected that was not dropped, and at most one is dropped per kill.
+        expect(pickupsTaken + world.pickups.length).toBeLessThanOrEqual(pickupsDropped);
+        expect(pickupsDropped).toBeLessThanOrEqual(kills);
         expect(world.kills).toBe(kills);
         expect(world.wave).toBe(wavesStarted);
-        expect(world.score).toBe(kills * SCORE_PER_KILL + wavesCleared * SCORE_PER_WAVE);
+        expect(world.score).toBe(
+          kills * SCORE_PER_KILL + wavesCleared * SCORE_PER_WAVE + pickupsTaken * SCORE_PER_PICKUP,
+        );
         expect(playerDestroyed).toBe(isOver(world) ? 1 : 0);
       }
     }
@@ -190,7 +217,9 @@ describe('step', () => {
     expect(world.bandits.map((bandit) => bandit.id)).toEqual([2]);
     expect(world.player.hp).toBe(PLAYER_MAX_HP - RAM_DAMAGE);
     expect(world.kills).toBe(1);
-    expect(events.map((event) => event.type)).toEqual(['hit', 'destroyed', 'hit']);
+    // The bandit may also leave a pickup, which is not what this test is about.
+    const types = events.map((event) => event.type).filter((type) => type !== 'pickup-dropped');
+    expect(types).toEqual(['hit', 'destroyed', 'hit']);
   });
 
   it('aircraft that pass wingtip to wingtip do not collide', () => {
@@ -217,8 +246,62 @@ describe('step', () => {
     expect(isOver(world)).toBe(true);
     expect(world.bandits).toHaveLength(0);
     expect(events.filter((event) => event.type === 'destroyed')).toHaveLength(2);
-    // The dead do not get repaired for clearing the wave.
+    // The dead do not get repaired for clearing the wave, and are left nothing to collect.
     expect(world.player.hp).toBe(0);
+    expect(world.pickups).toEqual([]);
+  });
+
+  it('the last bandit of a wave always leaves a pickup where it went down', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const world = emptySky(seed);
+      world.bandits.push(makeBandit({ x: 10, y: 0, mode: 'extend', modeTicks: 500 }));
+
+      const events = step(world, HANDS_OFF);
+      const wreck = events.find((event) => event.type === 'destroyed');
+      if (wreck?.type !== 'destroyed') throw new Error('no bandit was destroyed');
+      expect(world.pickups).toHaveLength(1);
+      expect(world.pickups[0]).toMatchObject({ x: wreck.x, y: wreck.y });
+      // The wave is paid for first, so the pickup is chosen for the jet as it then is.
+      expect(events.map((event) => event.type)).toEqual([
+        'hit',
+        'destroyed',
+        'hit',
+        'wave-cleared',
+        'pickup-dropped',
+      ]);
+    }
+  });
+
+  it('a bandit that is not the last of its wave leaves a pickup only some of the time', () => {
+    const flights = 200;
+    let left = 0;
+    for (let seed = 1; seed <= flights; seed++) {
+      const world = emptySky(seed);
+      world.bandits.push(
+        makeBandit({ id: 1, x: 10, y: 0, mode: 'extend', modeTicks: 500 }),
+        makeBandit({ id: 2, x: 0, y: 1200, mode: 'extend', modeTicks: 500 }),
+      );
+      step(world, HANDS_OFF);
+      expect(world.bandits.map((bandit) => bandit.id)).toEqual([2]);
+      left += world.pickups.length;
+    }
+    expect(left / flights).toBeGreaterThan(PICKUP_DROP_CHANCE - 0.1);
+    expect(left / flights).toBeLessThan(PICKUP_DROP_CHANCE + 0.1);
+  });
+
+  it('hands the jet a pickup it flies through', () => {
+    const world = emptySky();
+    world.player.hp = 2;
+    world.pickups.push(makePickup({ kind: 'repair', x: 150, y: 0 }));
+
+    const taken: SimEvent[] = [];
+    for (let tick = 0; tick < ticks(1) && taken.length === 0; tick++) {
+      taken.push(...step(world, HANDS_OFF).filter((event) => event.type === 'pickup-taken'));
+    }
+    expect(taken).toEqual([{ type: 'pickup-taken', kind: 'repair', x: 150, y: 0 }]);
+    expect(world.player.hp).toBe(2 + REPAIR_HP);
+    expect(world.pickups).toEqual([]);
+    expect(world.score).toBe(SCORE_PER_PICKUP);
   });
 });
 

@@ -4,7 +4,6 @@ import {
   BANDIT_HP,
   LEASH_DISTANCE,
   MAX_BANDITS,
-  PLAYER_MAX_HP,
   SCORE_PER_WAVE,
   SPAWN_BEARING_JITTER,
   SPAWN_DISTANCE_MAX,
@@ -78,8 +77,9 @@ export function spawnWave(world: World, events: SimEvent[]): void {
 /** Rewards the player for destroying the last bandit of a wave and schedules the next. */
 export function completeWave(world: World, events: SimEvent[]): void {
   world.score += SCORE_PER_WAVE;
-  if (world.player.hp > 0) {
-    world.player.hp = Math.min(world.player.hp + WAVE_REPAIR, PLAYER_MAX_HP);
+  const { player } = world;
+  if (player.hp > 0) {
+    player.hp = Math.min(player.hp + WAVE_REPAIR, player.maxHp);
   }
   world.waveTicks = WAVE_GAP_TICKS;
   events.push({ type: 'wave-cleared', wave: world.wave });

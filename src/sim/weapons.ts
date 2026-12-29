@@ -49,11 +49,23 @@ export function stepGun(
   return true;
 }
 
-/** Takes hull off the player. Does nothing once the player is destroyed. */
+/**
+ * Damages the player's jet. The shield takes what it can and the hull takes
+ * the rest. Does nothing once the player is destroyed.
+ */
 export function damagePlayer(world: World, amount: number, events: SimEvent[]): void {
   const { player } = world;
   if (player.hp <= 0) return;
-  player.hp = Math.max(0, player.hp - amount);
+
+  const absorbed = Math.min(player.shield, amount);
+  if (absorbed > 0) {
+    player.shield -= absorbed;
+    events.push({ type: 'shield-hit', x: player.x, y: player.y });
+  }
+  const through = amount - absorbed;
+  if (through <= 0) return;
+
+  player.hp = Math.max(0, player.hp - through);
   events.push({ type: 'hit', team: 'player', x: player.x, y: player.y });
   if (player.hp === 0) {
     events.push({

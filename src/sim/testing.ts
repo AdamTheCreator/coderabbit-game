@@ -1,5 +1,11 @@
-import { BANDIT_AI, BANDIT_AIRFRAME, BANDIT_HP, CRUISE_THROTTLE } from './config';
-import type { Bandit, Controls, World } from './types';
+import {
+  BANDIT_AI,
+  BANDIT_AIRFRAME,
+  BANDIT_HP,
+  CRUISE_THROTTLE,
+  PICKUP_LIFE_TICKS,
+} from './config';
+import type { Bandit, Controls, Pickup, World } from './types';
 import { createWorld } from './world';
 
 /*
@@ -39,4 +45,9 @@ export function makeBandit(overrides: Partial<Bandit> = {}): Bandit {
     burstPause: 0,
     ...overrides,
   };
+}
+
+/** A fresh repair pickup at the origin. */
+export function makePickup(overrides: Partial<Pickup> = {}): Pickup {
+  return { id: 100, x: 0, y: 0, kind: 'repair', ticksLeft: PICKUP_LIFE_TICKS, ...overrides };
 }
