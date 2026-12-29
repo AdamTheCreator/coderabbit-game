@@ -2,9 +2,11 @@ import { DT } from '../sim/config';
 import { TAU } from '../sim/math';
 import type { SimEvent } from '../sim/types';
 import { hash2 } from './hash';
+import { PICKUP_COLOR } from './pickups';
 
 /*
- * Short-lived visual effects: muzzle flashes, hit sparks, explosions, smoke.
+ * Short-lived visual effects: muzzle flashes, hit sparks, explosions, smoke,
+ * and the burst when a pickup is collected.
  *
  * An effect records what happened, where, and on which tick. Each frame, every
  * particle's position is worked out from the effect's age. So there is no
@@ -14,7 +16,7 @@ import { hash2 } from './hash';
  */
 
 interface Effect {
-  kind: 'muzzle' | 'sparks' | 'blast';
+  kind: 'muzzle' | 'sparks' | 'blast' | 'collect';
   x: number;
   y: number;
   heading: number;
@@ -39,6 +41,9 @@ const RING_TICKS = 20;
 const BLAST_CARRY = 70;
 /** How long a hit on the player is felt (screen flash and shake), in ticks. */
 const IMPACT_TICKS = 24;
+/** How long the shield glows after it takes a hit, in ticks. */
+const SHIELD_FLASH_TICKS = 18;
+const COLLECT_TICKS = 28;
 /** Safety limit. Old effects are dropped first. */
 const MAX_EFFECTS = 240;
 
@@ -57,6 +62,8 @@ export interface Effects {
   drawAbove(ctx: CanvasRenderingContext2D, now: number): void;
   /** How hard the player's jet was just hit: up to 1 at the moment of impact, fading to 0. */
   impact(now: number): number;
+  /** How lately the player's shield took a hit: 1 at that moment, fading to 0. */
+  shieldFlash(now: number): number;
   clear(): void;
 }
 
@@ -197,11 +204,41 @@ function drawBlastFire(ctx: CanvasRenderingContext2D, effect: Effect, age: numbe
   }
 }
 
+/** A pickup being collected: a ring runs outwards and a few motes drift up and fade. */
+function drawCollect(ctx: CanvasRenderingContext2D, effect: Effect, age: number): void {
+  const t = age / COLLECT_TICKS;
+  const eased = 1 - (1 - t) ** 2;
+
+  ctx.strokeStyle = effect.color;
+  ctx.globalAlpha = 0.9 * (1 - t);
+  ctx.lineWidth = 0.8 + 3 * (1 - t);
+  ctx.beginPath();
+  ctx.arc(effect.x, effect.y, 18 + 52 * eased, 0, TAU);
+  ctx.stroke();
+
+  ctx.fillStyle = effect.color;
+  for (let i = 0; i < 8; i++) {
+    const angle = hash2(effect.salt, i, 14) * TAU;
+    const reach = (16 + 44 * hash2(effect.salt, i, 15)) * eased;
+    ctx.globalAlpha = (1 - t) ** 1.5;
+    ctx.beginPath();
+    ctx.arc(
+      effect.x + Math.cos(angle) * reach,
+      effect.y + Math.sin(angle) * reach,
+      2.6 * (1 - 0.6 * t),
+      0,
+      TAU,
+    );
+    ctx.fill();
+  }
+}
+
 export function createEffects(): Effects {
   let effects: Effect[] = [];
   let nextSalt = 1;
   let impactTick = Number.NEGATIVE_INFINITY;
   let impactStrength = 0;
+  let shieldTick = Number.NEGATIVE_INFINITY;
 
   const start = (
     kind: Effect['kind'],
@@ -244,6 +281,12 @@ export function createEffects(): Effects {
             impactTick = tick;
             impactStrength = 1;
           }
+        } else if (event.type === 'shield-hit') {
+          start('sparks', SPARK_TICKS, tick, event.x, event.y, 0, 1, PICKUP_COLOR.shield);
+          shieldTick = tick;
+        } else if (event.type === 'pickup-taken') {
+          const color = PICKUP_COLOR[event.kind];
+          start('collect', COLLECT_TICKS, tick, event.x, event.y, 0, 1, color);
         }
       }
 
@@ -266,6 +309,7 @@ export function createEffects(): Effects {
       forEachLive(now, (effect, age) => {
         if (effect.kind === 'muzzle') drawMuzzle(ctx, effect, age);
         else if (effect.kind === 'sparks') drawSparks(ctx, effect, age);
+        else if (effect.kind === 'collect') drawCollect(ctx, effect, age);
         else drawBlastFire(ctx, effect, age);
       });
       ctx.globalAlpha = 1;
@@ -277,10 +321,17 @@ export function createEffects(): Effects {
       return impactStrength * (1 - age / IMPACT_TICKS);
     },
 
+    shieldFlash(now) {
+      const age = now - shieldTick;
+      if (age < 0 || age >= SHIELD_FLASH_TICKS) return 0;
+      return 1 - age / SHIELD_FLASH_TICKS;
+    },
+
     clear() {
       effects = [];
       impactTick = Number.NEGATIVE_INFINITY;
       impactStrength = 0;
+      shieldTick = Number.NEGATIVE_INFINITY;
     },
   };
 }

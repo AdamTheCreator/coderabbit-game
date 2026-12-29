@@ -5,8 +5,23 @@ import { useScreen } from './view';
 /** Gap between a marker and the edge of the screen, in CSS pixels. */
 export const MARKER_INSET = 26;
 const MARKER_SIZE = 9;
-/** A bandit this far from the camera (u) gets the faintest marker. */
+/** Something this far from the camera (u) gets the faintest marker. */
 const FAINT_DISTANCE = 1400;
+
+/** How one kind of thing is marked at the edge of the screen. */
+export interface MarkerStyle {
+  fill: string;
+  outline: string;
+  /** A chevron points at a threat. A diamond points at something worth having. */
+  shape: 'chevron' | 'diamond';
+}
+
+/** Bandits: red chevrons. */
+export const THREAT_MARKER: MarkerStyle = {
+  fill: '#ff6b5e',
+  outline: 'rgb(24 4 4 / 75%)',
+  shape: 'chevron',
+};
 
 export interface Marker {
   /** Where the marker goes on screen, in CSS pixels from the top left. */
@@ -44,30 +59,37 @@ export function edgeMarker(view: View, worldX: number, worldY: number): Marker |
   };
 }
 
-/** Draws a chevron at the screen edge for every given point that is off screen. */
+/** Draws a marker at the screen edge for every given point that is off screen. */
 export function drawEdgeMarkers(
   ctx: CanvasRenderingContext2D,
   view: View,
   points: readonly { readonly x: number; readonly y: number }[],
+  style: MarkerStyle = THREAT_MARKER,
 ): void {
   useScreen(ctx, view);
   ctx.lineWidth = 1;
   ctx.lineJoin = 'round';
-  ctx.fillStyle = '#ff6b5e';
-  ctx.strokeStyle = 'rgb(24 4 4 / 75%)';
+  ctx.fillStyle = style.fill;
+  ctx.strokeStyle = style.outline;
   for (const point of points) {
     const marker = edgeMarker(view, point.x, point.y);
     if (!marker) continue;
     ctx.save();
     ctx.translate(marker.x, marker.y);
     ctx.rotate(marker.angle);
-    // Nearer threats are marked more boldly.
+    // Nearer things are marked more boldly.
     ctx.globalAlpha = clamp(1.15 - marker.distance / FAINT_DISTANCE, 0.4, 1);
     ctx.beginPath();
     ctx.moveTo(MARKER_SIZE, 0);
-    ctx.lineTo(-MARKER_SIZE * 0.7, -MARKER_SIZE * 0.8);
-    ctx.lineTo(-MARKER_SIZE * 0.25, 0);
-    ctx.lineTo(-MARKER_SIZE * 0.7, MARKER_SIZE * 0.8);
+    if (style.shape === 'chevron') {
+      ctx.lineTo(-MARKER_SIZE * 0.7, -MARKER_SIZE * 0.8);
+      ctx.lineTo(-MARKER_SIZE * 0.25, 0);
+      ctx.lineTo(-MARKER_SIZE * 0.7, MARKER_SIZE * 0.8);
+    } else {
+      ctx.lineTo(0, -MARKER_SIZE * 0.7);
+      ctx.lineTo(-MARKER_SIZE, 0);
+      ctx.lineTo(0, MARKER_SIZE * 0.7);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();

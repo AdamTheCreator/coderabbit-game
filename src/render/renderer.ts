@@ -1,5 +1,5 @@
 import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME } from '../sim/config';
-import type { Aircraft, Airframe, SimEvent, World } from '../sim/types';
+import type { Aircraft, Airframe, PickupKind, SimEvent, World } from '../sim/types';
 import type { Pose } from './aircraft';
 import {
   BANDIT_STYLE,
@@ -13,7 +13,9 @@ import {
 import { createDamageTint, createVignette, drawAbove, drawBelow } from './background';
 import { createEffects } from './effects';
 import { hash2 } from './hash';
+import type { MarkerStyle } from './markers';
 import { drawEdgeMarkers } from './markers';
+import { PICKUP_COLOR, drawPickups, drawShield } from './pickups';
 import { drawTracers } from './tracers';
 import type { AircraftTrails, Emitter } from './trails';
 import { createAircraftTrails } from './trails';
@@ -30,6 +32,11 @@ const VAPOUR_G_SHARE = 0.6;
 const SHAKE_REACH = 9;
 /** How long the trail of a destroyed bandit is kept so it can fade out, in ticks. */
 const TRAIL_LINGER_TICKS = 60;
+
+/** A pickup that is off screen is marked with a diamond in its own colour. */
+function pickupMarker(kind: PickupKind): MarkerStyle {
+  return { fill: PICKUP_COLOR[kind], outline: 'rgb(4 18 32 / 80%)', shape: 'diamond' };
+}
 
 export interface Renderer {
   /** Matches the canvas to the window. Call on start and whenever the window resizes. */
@@ -198,6 +205,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       }
       playerTrails.draw(ctx, tick);
 
+      drawPickups(ctx, world.pickups, tick, alpha, calm);
       drawTracers(ctx, world.bullets, lead);
       for (const entry of bandits) {
         // Offset each engine's flicker so a formation does not pulse as one.
@@ -205,10 +213,21 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       }
       if (alive) {
         drawAircraft(ctx, live, PLAYER_STYLE, seconds);
+        drawShield(
+          ctx,
+          live.x,
+          live.y,
+          player.shield,
+          effects.shieldFlash(now),
+          calm ? 0 : seconds,
+        );
       }
       effects.drawAbove(ctx, now);
 
       drawAbove(ctx, view, seconds, vignette);
+      for (const pickup of world.pickups) {
+        drawEdgeMarkers(ctx, view, [pickup], pickupMarker(pickup.kind));
+      }
       drawEdgeMarkers(
         ctx,
         view,
