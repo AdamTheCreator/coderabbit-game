@@ -12,8 +12,9 @@ change against something observable.
 ### Bandits lead a turning target
 
 Bandits aim at where the player would be if it flew straight. A player who holds a hard turn is
-rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 170 seconds without
-going after a single pickup. That is as long as the built-in pilot, which fights and collects.
+rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 165 seconds without
+going after a single pickup. That is longer than the built-in pilot, which fights and collects,
+and lasts about 135.
 
 - A bandit's aim allows for the player's current turn.
 - Circling is no longer the safest thing to do: a test shows a pilot who only circles is shot down
@@ -26,11 +27,8 @@ points. Decide whether that is right, and write the decision down in `docs/ARCHI
 
 ### More pickups
 
-Repair, armour and shield are in. Next, each as its own change:
+Repair, armour, shield, the twin cannon and agility are in. Next:
 
-- **Twin cannon.** For a few seconds every shot is two rounds, side by side. The HUD shows the
-  time left.
-- **Agility.** For a few seconds the jet turns tighter. The HUD shows the time left.
 - **Missiles.** A pickup gives a few missiles (see the next item), and a key launches one. The HUD
   shows how many are left.
 - The built-in pilot uses what it collects, so the demo shows it and the tests exercise it.
@@ -58,9 +56,12 @@ Repair, armour and shield are in. Next, each as its own change:
 
 - Waves get harder at a rate that keeps a new player alive for about two minutes and a good one
   for about ten. Tune with numbers in `src/sim/config.ts`, backed by autopilot statistics.
-- Starting point: over 40 seeds the built-in pilot lasts about 170 seconds, shoots down 21 bandits
-  and reaches wave 7. Before pickups it lasted about 75 seconds. A pilot who flies straight and
-  never fires lasts about 35 seconds, and pickups do nothing for it.
+- Starting point: over 40 seeds the built-in pilot lasts about 135 seconds, shoots down 19 bandits
+  and reaches wave 6. With only repair, armour and shield to collect it lasted about 170 seconds
+  and reached wave 7: a boost in the draw is a repair or a shield that is not, and a twin cannon
+  clears a wave sooner, which brings the next, larger one sooner. Before pickups it lasted about
+  75 seconds. A pilot who flies straight and never fires lasts about 35 seconds, and pickups do
+  nothing for it.
 
 ## Feel
 

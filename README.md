@@ -36,13 +36,19 @@ A bandit you shoot down may leave a pickup where it fell, and the last bandit of
 does. Fly through it before it sinks. Diamonds at the edge of the screen point at pickups you
 cannot see.
 
-| Pickup         | What it does                                          |
-| -------------- | ----------------------------------------------------- |
-| Repair (green) | Gives back two hull points                            |
-| Armour (gold)  | Adds a hull point for the rest of the flight, up to 8 |
-| Shield (blue)  | Takes the next three hits in place of the hull        |
+| Pickup             | What it does                                          |
+| ------------------ | ----------------------------------------------------- |
+| Repair (green)     | Gives back two hull points                            |
+| Armour (gold)      | Adds a hull point for the rest of the flight, up to 8 |
+| Shield (blue)      | Takes the next three hits in place of the hull        |
+| Twin cannon (pink) | For 12 seconds every shot is two rounds, side by side |
+| Agility (violet)   | For 12 seconds the jet turns tighter and faster       |
 
-You are only left pickups your jet has a use for: no repair while the hull is whole.
+The last two are boosts. While one runs, the HUD shows the seconds it has left and a ring round the
+jet runs down like a clock. Collecting a boost you already have starts it again from full.
+
+You are only left pickups your jet has a use for: no repair while the hull is whole, and no boost
+you have more than half of left.
 
 Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
 g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long

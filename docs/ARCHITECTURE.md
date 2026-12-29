@@ -60,7 +60,8 @@ else.
 The order is part of the game's behaviour. Changing it, or the number of random numbers drawn,
 changes every seeded replay.
 
-1. The player's jet flies and fires.
+1. The player's jet flies and fires, with the airframe and the cannon its boosts give it. Then
+   the boosts' timers run down.
 2. Each bandit thinks, flies and fires, in the order they appear in the world.
 3. Cannon rounds that were already in the air move, and hits are resolved. A round fired in step 1
    or 2 waits at the muzzle and starts moving on the next tick.
@@ -86,15 +87,19 @@ trade between speed and turn rate.
 - Speed never drops below stall speed: this is a game, and a spin would not be fun from above.
 
 After every step two things hold, and the tests check them over tens of thousands of random
-inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed)`.
+inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed)`. The limit is
+that of the airframe the jet flew that step with: when the agility boost runs out in the middle of
+a turn, the very next step brings the jet back inside the plain airframe's limit.
 
 ### Combat
 
-- **Cannon.** A round is a point with a velocity and a lifetime in ticks. It flies straight, and
-  can only hit the other side. A round covers about as much ground in one tick as its target is
-  wide, and the target moves too. So a hit is tested against the whole of both paths that tick,
-  not just where they end: the round's path as seen from the target, which makes the target a
-  circle standing still. With several bandits on its path, a round hits the first one it reaches.
+- **Cannon.** A gun has one barrel or more, and a shot is a round from each, every one with its
+  own small aiming error. A round is a point with a velocity and a lifetime in ticks. It flies
+  straight, and can only hit the other side. A round covers about as much ground in one tick as
+  its target is wide, and the target moves too. So a hit is tested against the whole of both paths
+  that tick, not just where they end: the round's path as seen from the target, which makes the
+  target a circle standing still. With several bandits on its path, a round hits the first one it
+  reaches.
 - **Hull.** Each hit costs one hull point. The player has five and a bandit three. Clearing a wave
   repairs one of the player's.
 - **Pickups.** A destroyed bandit leaves a pickup three times in ten, and the last bandit of a wave
@@ -104,6 +109,16 @@ inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed
   from rounds or a collision, before the hull takes any; a second shield tops the first up. The
   kind is drawn by weight from those the jet has a use for at that moment, after the wave's own
   repair has been paid. Nothing is left once the player is destroyed.
+- **Boosts.** Two kinds of pickup lend the jet something for 12 seconds. The twin cannon
+  (`TWIN_GUN`) is the same cannon with two barrels, one each side of the nose, so it fires twice
+  the rounds at the same rate. Agility (`AGILE_AIRFRAME`) is the same jet with a tighter circle, a
+  faster roll and less speed lost in a turn. The jet keeps the ticks left of each in
+  `player.boosts`, and `playerGun` and `playerAirframe` (`src/sim/boosts.ts`) say what it has at
+  that moment. A boost collected on one tick is used from the next, for exactly as many ticks as it
+  lasts. Collecting one that is running starts it again from full; the time left is not added. A
+  boost is in the draw only if the jet does not have it, or has used at least half of it. Boosts
+  are the rarest pickups, because each one in the draw is a repair or a shield that is not. A jet
+  that is destroyed loses them.
 - **Collisions.** A bandit whose centre comes within `RAM_DISTANCE` of the player's is destroyed
   and costs the player two hull points.
 - **Waves.** Wave _n_ has _n_ bandits, up to a limit. The first arrives from somewhere behind the
@@ -134,7 +149,8 @@ The built-in pilot (`src/sim/autopilot.ts`) is a pure function from the world to
 flies the title-screen demo and the automated tests, through exactly the interface a player has.
 It goes for a pickup the jet has a use for when the sky is clear, or when the pickup is much nearer
 than any bandit. A pickup inside the jet's own turning circle cannot be reached by turning towards
-it, so the pilot flies straight on until it is outside the circle, and turns then.
+it, so the pilot flies straight on until it is outside the circle, and turns then. It takes that
+circle from the airframe the jet has at that moment, which is smaller with the agility boost.
 
 ## The loop
 
@@ -159,9 +175,10 @@ every particle's position is worked out from the effect's age, with `hash2` for 
 is no per-particle state, effects freeze when the game is paused, and they look the same at any
 frame rate.
 
-Pickups and the shield round the jet (`src/render/pickups.ts`) are drawn straight from the world
-and the time: a pickup's age is its lifetime less the ticks it has left, so nothing is stored for
-them either.
+Pickups, the shield round the jet and the rings that time its boosts (`src/render/pickups.ts`) are
+drawn straight from the world and the time: a pickup's age is its lifetime less the ticks it has
+left, and a boost's ring is the share of its ticks that are left, so nothing is stored for them
+either.
 
 Bandits that are off screen are marked with a red chevron at the screen edge, and pickups with a
 diamond in their own colour (`src/render/markers.ts`).
