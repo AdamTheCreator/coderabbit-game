@@ -32,6 +32,18 @@ pass, breaks away and comes back. Red chevrons at the edge of the screen point a
 cannot see. Your hull takes five hits, and clearing a wave repairs one. A collision destroys the
 bandit and costs you two.
 
+A bandit you shoot down may leave a pickup where it fell, and the last bandit of a wave always
+does. Fly through it before it sinks. Diamonds at the edge of the screen point at pickups you
+cannot see.
+
+| Pickup         | What it does                                          |
+| -------------- | ----------------------------------------------------- |
+| Repair (green) | Gives back two hull points                            |
+| Armour (gold)  | Adds a hull point for the rest of the flight, up to 8 |
+| Shield (blue)  | Takes the next three hits in place of the hull        |
+
+You are only left pickups your jet has a use for: no repair while the hull is whole.
+
 Flying is about energy. The jet turns best at its corner speed (260 kt). Faster and the airframe's
 g limit widens the turn; slower and the wing runs out of lift. A hard turn costs speed, so a long
 turning fight ends slow.

@@ -12,8 +12,8 @@ change against something observable.
 ### Bandits lead a turning target
 
 Bandits aim at where the player would be if it flew straight. A player who holds a hard turn is
-rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 160 seconds, twice as
-long as the built-in pilot, which actually fights.
+rarely hit: over 40 seeds, a pilot who only circles and fires lasts about 170 seconds without
+going after a single pickup. That is as long as the built-in pilot, which fights and collects.
 
 - A bandit's aim allows for the player's current turn.
 - Circling is no longer the safest thing to do: a test shows a pilot who only circles is shot down
@@ -23,6 +23,17 @@ long as the built-in pilot, which actually fights.
 
 A collision destroys the bandit and counts as a kill, with full score, at a cost of two hull
 points. Decide whether that is right, and write the decision down in `docs/ARCHITECTURE.md`.
+
+### More pickups
+
+Repair, armour and shield are in. Next, each as its own change:
+
+- **Twin cannon.** For a few seconds every shot is two rounds, side by side. The HUD shows the
+  time left.
+- **Agility.** For a few seconds the jet turns tighter. The HUD shows the time left.
+- **Missiles.** A pickup gives a few missiles (see the next item), and a key launches one. The HUD
+  shows how many are left.
+- The built-in pilot uses what it collects, so the demo shows it and the tests exercise it.
 
 ### Heat-seeking missiles and flares
 
@@ -47,8 +58,9 @@ points. Decide whether that is right, and write the decision down in `docs/ARCHI
 
 - Waves get harder at a rate that keeps a new player alive for about two minutes and a good one
   for about ten. Tune with numbers in `src/sim/config.ts`, backed by autopilot statistics.
-- Starting point: over 40 seeds the built-in pilot lasts about 80 seconds, shoots down 13 bandits
-  and reaches wave 5. A pilot who flies straight and never fires lasts about 35 seconds.
+- Starting point: over 40 seeds the built-in pilot lasts about 170 seconds, shoots down 21 bandits
+  and reaches wave 7. Before pickups it lasted about 75 seconds. A pilot who flies straight and
+  never fires lasts about 35 seconds, and pickups do nothing for it.
 
 ## Feel
 

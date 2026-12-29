@@ -51,9 +51,9 @@ else.
 - **Time** is `world.tick`. There is no wall clock.
 - **Randomness** comes from `world.rng`, a seeded mulberry32 generator.
 - **Input** arrives only as the `Controls` argument: stick, throttle lever and trigger.
-- **Output** is the changed world, plus a list of events (`shot`, `hit`, `destroyed`,
-  `wave-started`, `wave-cleared`) that `step()` returns for the renderer and HUD. Events are not
-  stored in the world.
+- **Output** is the changed world, plus a list of events (`shot`, `hit`, `shield-hit`,
+  `destroyed`, `pickup-dropped`, `pickup-taken`, `wave-started`, `wave-cleared`) that `step()`
+  returns for the renderer and HUD. Events are not stored in the world.
 
 ### Order of a step
 
@@ -65,9 +65,11 @@ changes every seeded replay.
 3. Cannon rounds that were already in the air move, and hits are resolved. A round fired in step 1
    or 2 waits at the muzzle and starts moving on the next tick.
 4. Collisions between the player and bandits are resolved.
-5. Destroyed bandits are removed. If that was the last one, the wave is complete.
-6. Waves: bandits left far behind are brought back; the next wave counts down or arrives.
-7. `tick` goes up by one.
+5. Pickups: the jet collects those it has reached, and those that have floated too long sink.
+6. Destroyed bandits are removed. If that was the last one, the wave is complete. Then each of
+   them may leave a pickup where it went down.
+7. Waves: bandits left far behind are brought back; the next wave counts down or arrives.
+8. `tick` goes up by one.
 
 ### Flight model
 
@@ -95,6 +97,13 @@ inputs: `stallSpeed <= speed <= maxSpeed` and `|turnRate| <= turnRateLimit(speed
   circle standing still. With several bandits on its path, a round hits the first one it reaches.
 - **Hull.** Each hit costs one hull point. The player has five and a bandit three. Clearing a wave
   repairs one of the player's.
+- **Pickups.** A destroyed bandit leaves a pickup three times in ten, and the last bandit of a wave
+  always does. It floats where the bandit went down and sinks after 14 seconds; the jet collects it
+  by flying within `PICKUP_REACH` of it. A repair gives back two hull points. Armour adds a hull
+  point for the rest of the flight, up to eight. A shield takes the next three points of damage,
+  from rounds or a collision, before the hull takes any; a second shield tops the first up. The
+  kind is drawn by weight from those the jet has a use for at that moment, after the wave's own
+  repair has been paid. Nothing is left once the player is destroyed.
 - **Collisions.** A bandit whose centre comes within `RAM_DISTANCE` of the player's is destroyed
   and costs the player two hull points.
 - **Waves.** Wave _n_ has _n_ bandits, up to a limit. The first arrives from somewhere behind the
@@ -123,6 +132,9 @@ whether it comes back.
 
 The built-in pilot (`src/sim/autopilot.ts`) is a pure function from the world to `Controls`. It
 flies the title-screen demo and the automated tests, through exactly the interface a player has.
+It goes for a pickup the jet has a use for when the sky is clear, or when the pickup is much nearer
+than any bandit. A pickup inside the jet's own turning circle cannot be reached by turning towards
+it, so the pilot flies straight on until it is outside the circle, and turns then.
 
 ## The loop
 
@@ -147,7 +159,12 @@ every particle's position is worked out from the effect's age, with `hash2` for 
 is no per-particle state, effects freeze when the game is paused, and they look the same at any
 frame rate.
 
-Bandits that are off screen are marked with a chevron at the screen edge (`src/render/markers.ts`).
+Pickups and the shield round the jet (`src/render/pickups.ts`) are drawn straight from the world
+and the time: a pickup's age is its lifetime less the ticks it has left, so nothing is stored for
+them either.
+
+Bandits that are off screen are marked with a red chevron at the screen edge, and pickups with a
+diamond in their own colour (`src/render/markers.ts`).
 
 ## App modes
 
@@ -171,7 +188,7 @@ When the demo pilot is shot down, a new demo starts a few seconds later.
 | Static  | ESLint, two TypeScript projects, ast-grep | The layering and determinism rules above                                      |
 
 Simulation tests build their worlds with the helpers in `src/sim/testing.ts`: an empty sky where no
-wave arrives by itself, and a bandit to put in it.
+wave arrives by itself, and a bandit or a pickup to put in it.
 
 One browser test flies the same seed twice with no input and checks that the jet is shot down in
 exactly the same place both times. That is the replay contract, checked through the real loop.
