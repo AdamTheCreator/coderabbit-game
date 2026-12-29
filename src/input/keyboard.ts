@@ -2,8 +2,15 @@ import { CRUISE_THROTTLE } from '../sim/config';
 import { clamp } from '../sim/math';
 import type { Controls } from '../sim/types';
 
-/** One-off commands, as opposed to held flight controls. */
-export type Action = 'confirm' | 'pause';
+/**
+ * One-off commands, as opposed to held flight controls.
+ * - confirm: Enter. Launches, resumes, or starts another flight.
+ * - trigger: the fire key going down. It also launches from the title screen,
+ *   but never restarts after a flight, because a pilot who has just been shot
+ *   down is usually still hammering it.
+ * - pause:   P or Escape.
+ */
+export type Action = 'confirm' | 'trigger' | 'pause';
 
 export interface Keyboard {
   /** Reads the flight controls for one simulation step lasting `dt` seconds. */
@@ -19,16 +26,17 @@ const TURN_LEFT = ['ArrowLeft', 'KeyA'];
 const TURN_RIGHT = ['ArrowRight', 'KeyD'];
 const THROTTLE_UP = ['ArrowUp', 'KeyW'];
 const THROTTLE_DOWN = ['ArrowDown', 'KeyS'];
+const FIRE = 'Space';
 const ACTIONS: Readonly<Record<string, Action>> = {
   Enter: 'confirm',
   NumpadEnter: 'confirm',
-  Space: 'confirm',
+  [FIRE]: 'trigger',
   KeyP: 'pause',
   Escape: 'pause',
 };
 
 /** Keys the game uses, which must not scroll the page or trigger browser defaults. */
-const GAME_KEYS = new Set([...TURN_LEFT, ...TURN_RIGHT, ...THROTTLE_UP, ...THROTTLE_DOWN, 'Space']);
+const GAME_KEYS = new Set([...TURN_LEFT, ...TURN_RIGHT, ...THROTTLE_UP, ...THROTTLE_DOWN, FIRE]);
 
 /** Throttle lever travel per second while a throttle key is held. */
 const LEVER_RATE = 0.9;
@@ -52,7 +60,8 @@ export function createKeyboard(target: Window, onAction: (action: Action) => voi
     held.add(event.code);
 
     const action = ACTIONS[event.code];
-    if (action !== undefined && !event.repeat && !(onButton && action === 'confirm')) {
+    const pressesButton = onButton && action !== 'pause';
+    if (action !== undefined && !event.repeat && !pressesButton) {
       onAction(action);
     }
   };
@@ -75,7 +84,7 @@ export function createKeyboard(target: Window, onAction: (action: Action) => voi
       const turn = (anyHeld(TURN_RIGHT) ? 1 : 0) - (anyHeld(TURN_LEFT) ? 1 : 0);
       const push = (anyHeld(THROTTLE_UP) ? 1 : 0) - (anyHeld(THROTTLE_DOWN) ? 1 : 0);
       lever = clamp(lever + push * LEVER_RATE * dt, 0, 1);
-      return { turn, throttle: lever };
+      return { turn, throttle: lever, fire: held.has(FIRE) };
     },
     resetLever(value) {
       lever = clamp(value, 0, 1);

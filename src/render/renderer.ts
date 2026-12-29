@@ -1,12 +1,24 @@
-import { DT, PLAYER_AIRFRAME } from '../sim/config';
-import type { Aircraft, Airframe, World } from '../sim/types';
+import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME } from '../sim/config';
+import type { Aircraft, Airframe, SimEvent, World } from '../sim/types';
 import type { Pose } from './aircraft';
-import { NOZZLE, PLAYER_STYLE, WINGTIP, drawAircraft, drawShadow, wingScale } from './aircraft';
-import { createVignette, drawAbove, drawBelow } from './background';
-import type { Emitter } from './trails';
+import {
+  BANDIT_STYLE,
+  NOZZLE,
+  PLAYER_STYLE,
+  WINGTIP,
+  drawAircraft,
+  drawShadow,
+  wingScale,
+} from './aircraft';
+import { createDamageTint, createVignette, drawAbove, drawBelow } from './background';
+import { createEffects } from './effects';
+import { hash2 } from './hash';
+import { drawEdgeMarkers } from './markers';
+import { drawTracers } from './tracers';
+import type { AircraftTrails, Emitter } from './trails';
 import { createAircraftTrails } from './trails';
 import type { View } from './view';
-import { MAX_PIXEL_RATIO, VIEW_SPAN, useLayer } from './view';
+import { MAX_PIXEL_RATIO, VIEW_SPAN, useLayer, useScreen } from './view';
 
 /** How far ahead of the jet the camera looks at top speed, in world units. */
 const LOOK_AHEAD = 110;
@@ -14,10 +26,19 @@ const LOOK_AHEAD = 110;
 const LOOK_SMOOTHING = 3;
 /** Wingtip vapour shows above this share of the airframe's g limit. */
 const VAPOUR_G_SHARE = 0.6;
+/** How far a hit knocks the camera, in world units. */
+const SHAKE_REACH = 9;
+/** How long the trail of a destroyed bandit is kept so it can fade out, in ticks. */
+const TRAIL_LINGER_TICKS = 60;
 
 export interface Renderer {
   /** Matches the canvas to the window. Call on start and whenever the window resizes. */
   resize(): void;
+  /**
+   * Starts the visual effects for the events of one simulation step.
+   * @param tick the world's tick after that step
+   */
+  handle(events: readonly SimEvent[], tick: number): void;
   /**
    * Draws one frame.
    * @param alpha how far into the next simulation step this frame is (0 to 1);
@@ -25,7 +46,7 @@ export interface Renderer {
    * @param frameSeconds real time since the previous frame
    */
   draw(world: World, alpha: number, frameSeconds: number): void;
-  /** Forgets trails and camera swing. Call when a new world starts. */
+  /** Forgets trails, effects and camera swing. Call when a new world starts. */
   reset(): void;
 }
 
@@ -52,6 +73,26 @@ function emitter(at: Pose, live: Pose, localX: number, localY: number): Emitter 
   return { x, y, liveX, liveY };
 }
 
+/** Lays this tick's trail points behind one aircraft. */
+function layTrails(
+  trails: AircraftTrails,
+  aircraft: Aircraft,
+  airframe: Airframe,
+  at: Pose,
+  live: Pose,
+  tick: number,
+): void {
+  const gLimit = airframe.maxTurnRate * airframe.cornerSpeed;
+  const pullingHard = aircraft.speed * Math.abs(aircraft.turnRate) > VAPOUR_G_SHARE * gLimit;
+  trails.update(
+    emitter(at, live, WINGTIP.x, -WINGTIP.y),
+    emitter(at, live, WINGTIP.x, WINGTIP.y),
+    emitter(at, live, NOZZLE.x, NOZZLE.y),
+    tick,
+    pullingHard,
+  );
+}
+
 export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   const context = canvas.getContext('2d', { alpha: false });
   if (!context) {
@@ -59,9 +100,16 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   }
   const ctx = context;
 
+  // People who ask their system for less motion get no camera shake and a gentler flash.
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   const view: View = { width: 1, height: 1, pixelRatio: 1, scale: 1, camX: 0, camY: 0 };
   let vignette = createVignette(ctx, view);
+  let damageTint = createDamageTint(ctx, view);
+  const effects = createEffects();
   const playerTrails = createAircraftTrails();
+  /** Trails by bandit id, with the last tick each bandit was seen on. */
+  const banditTrails = new Map<number, { trails: AircraftTrails; seenTick: number }>();
   let lookX = 0;
   let lookY = 0;
 
@@ -77,47 +125,110 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       view.pixelRatio = pixelRatio;
       view.scale = Math.min(width, height) / VIEW_SPAN;
       vignette = createVignette(ctx, view);
+      damageTint = createDamageTint(ctx, view);
+    },
+
+    handle(events, tick) {
+      effects.add(events, tick);
     },
 
     draw(world, alpha, frameSeconds) {
       const lead = alpha * DT;
-      const seconds = (world.tick + alpha) * DT;
-      const { player } = world;
-      const airframe = PLAYER_AIRFRAME;
-      const at = poseOf(player, airframe, 0);
-      const live = poseOf(player, airframe, lead);
+      const now = world.tick + alpha;
+      const seconds = now * DT;
+      const { player, tick } = world;
+      const alive = player.hp > 0;
+      const at = poseOf(player, PLAYER_AIRFRAME, 0);
+      // A wreck no longer moves, so it must not be drawn ahead of where it is.
+      const live = poseOf(player, PLAYER_AIRFRAME, alive ? lead : 0);
 
       // The camera looks a little ahead of the jet, more so at speed, and
       // swings round smoothly when the jet turns.
-      const reach = LOOK_AHEAD * (player.speed / airframe.maxSpeed);
+      const reach = LOOK_AHEAD * (player.speed / PLAYER_AIRFRAME.maxSpeed);
       const blend = 1 - Math.exp(-LOOK_SMOOTHING * frameSeconds);
       lookX += (Math.cos(live.heading) * reach - lookX) * blend;
       lookY += (Math.sin(live.heading) * reach - lookY) * blend;
       view.camX = live.x + lookX;
       view.camY = live.y + lookY;
 
+      // A hit knocks the camera about for a moment.
+      const jolt = effects.impact(now);
+      if (jolt > 0 && !calm) {
+        const shake = SHAKE_REACH * jolt * jolt;
+        view.camX += (hash2(tick, 0, 71) * 2 - 1) * shake;
+        view.camY += (hash2(tick, 1, 71) * 2 - 1) * shake;
+      }
+
       drawBelow(ctx, view, seconds);
-
       useLayer(ctx, view, 1);
-      drawShadow(ctx, live);
 
-      const gLimit = airframe.maxTurnRate * airframe.cornerSpeed;
-      const pullingHard = player.speed * Math.abs(player.turnRate) > VAPOUR_G_SHARE * gLimit;
-      playerTrails.update(
-        emitter(at, live, WINGTIP.x, -WINGTIP.y),
-        emitter(at, live, WINGTIP.x, WINGTIP.y),
-        emitter(at, live, NOZZLE.x, NOZZLE.y),
-        world.tick,
-        pullingHard,
-      );
-      playerTrails.draw(ctx, world.tick);
-      drawAircraft(ctx, live, PLAYER_STYLE, seconds);
+      const bandits = world.bandits.map((bandit) => ({
+        bandit,
+        at: poseOf(bandit, BANDIT_AIRFRAME, 0),
+        live: poseOf(bandit, BANDIT_AIRFRAME, lead),
+      }));
+
+      for (const entry of bandits) {
+        drawShadow(ctx, entry.live);
+      }
+      if (alive) {
+        drawShadow(ctx, live);
+      }
+      effects.drawBelow(ctx, now);
+
+      // Trails. A destroyed aircraft lays no more trail; what is left fades out.
+      for (const entry of bandits) {
+        let record = banditTrails.get(entry.bandit.id);
+        if (!record) {
+          record = { trails: createAircraftTrails(), seenTick: tick };
+          banditTrails.set(entry.bandit.id, record);
+        }
+        record.seenTick = tick;
+        layTrails(record.trails, entry.bandit, BANDIT_AIRFRAME, entry.at, entry.live, tick);
+      }
+      for (const [id, record] of banditTrails) {
+        if (tick - record.seenTick > TRAIL_LINGER_TICKS || tick < record.seenTick) {
+          banditTrails.delete(id);
+        } else {
+          record.trails.draw(ctx, tick);
+        }
+      }
+      if (alive) {
+        layTrails(playerTrails, player, PLAYER_AIRFRAME, at, live, tick);
+      }
+      playerTrails.draw(ctx, tick);
+
+      drawTracers(ctx, world.bullets, lead);
+      for (const entry of bandits) {
+        // Offset each engine's flicker so a formation does not pulse as one.
+        drawAircraft(ctx, entry.live, BANDIT_STYLE, seconds + entry.bandit.id * 0.37);
+      }
+      if (alive) {
+        drawAircraft(ctx, live, PLAYER_STYLE, seconds);
+      }
+      effects.drawAbove(ctx, now);
 
       drawAbove(ctx, view, seconds, vignette);
+      drawEdgeMarkers(
+        ctx,
+        view,
+        bandits.map((entry) => entry.live),
+      );
+
+      // Red at the edges of the screen while a hit is being felt.
+      if (jolt > 0) {
+        useScreen(ctx, view);
+        ctx.globalAlpha = jolt * (calm ? 0.35 : 0.7);
+        ctx.fillStyle = damageTint;
+        ctx.fillRect(0, 0, view.width, view.height);
+        ctx.globalAlpha = 1;
+      }
     },
 
     reset() {
       playerTrails.clear();
+      banditTrails.clear();
+      effects.clear();
       lookX = 0;
       lookY = 0;
     },

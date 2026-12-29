@@ -36,6 +36,12 @@ export interface Trail {
   clear(): void;
 }
 
+/**
+ * No aircraft covers this much ground in one tick (u). Two trail points
+ * further apart than this, per tick between them, are not joined.
+ */
+const MAX_FLIGHT_PER_TICK = 20;
+
 export function createTrail(style: TrailStyle): Trail {
   let points: TrailPoint[] = [];
   let lastTick = -1;
@@ -52,7 +58,14 @@ export function createTrail(style: TrailStyle): Trail {
       if (tick !== lastTick) {
         lastTick = tick;
         if (on) {
-          points.push({ x, y, tick, joined: wasOn });
+          // A bandit the player has outrun is brought back in somewhere else.
+          // That is a jump, not flight: start a new line instead of drawing
+          // one straight across the sky.
+          const last = points[points.length - 1];
+          const jumped =
+            last !== undefined &&
+            Math.hypot(x - last.x, y - last.y) > MAX_FLIGHT_PER_TICK * (tick - last.tick);
+          points.push({ x, y, tick, joined: wasOn && !jumped });
         }
         wasOn = on;
         const oldest = tick - style.lifeTicks;
@@ -75,9 +88,11 @@ export function createTrail(style: TrailStyle): Trail {
         }
         previous = point;
       }
-      // Join the newest point to where the emitter is drawn right now.
+      // Join the newest point to where the emitter was last drawn. While the
+      // trail is being laid that point is from this tick, so the join is
+      // brand new. Once the updates stop, it ages and fades with the rest.
       if (previous && live) {
-        strokeSegment(ctx, previous.x, previous.y, live.x, live.y, 0);
+        strokeSegment(ctx, previous.x, previous.y, live.x, live.y, tick - previous.tick);
       }
       ctx.globalAlpha = 1;
     },

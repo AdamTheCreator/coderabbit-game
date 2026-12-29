@@ -1,0 +1,217 @@
+import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME, SCORE_PER_KILL } from './config';
+import { segmentCircleEntry } from './math';
+import { nextRange } from './rng';
+import type { Aircraft, Bandit, Bullet, Gun, Point, SimEvent, Team, World } from './types';
+
+/** Fires one round from `shooter`'s nose and starts the cannon's cooldown. */
+export function fireGun(
+  world: World,
+  shooter: Aircraft,
+  team: Team,
+  gun: Gun,
+  events: SimEvent[],
+): void {
+  // No two rounds leave the barrel on quite the same line.
+  const heading = shooter.heading + nextRange(world.rng, -gun.spread, gun.spread);
+  const x = shooter.x + Math.cos(shooter.heading) * gun.muzzleOffset;
+  const y = shooter.y + Math.sin(shooter.heading) * gun.muzzleOffset;
+  world.bullets.push({
+    x,
+    y,
+    vx: Math.cos(heading) * gun.speed,
+    vy: Math.sin(heading) * gun.speed,
+    ticksLeft: gun.lifeTicks,
+    team,
+  });
+  shooter.gunCooldown = gun.intervalTicks;
+  events.push({ type: 'shot', team, x, y, heading });
+}
+
+/**
+ * Runs one aircraft's cannon for one tick: counts the cooldown down and fires
+ * if the trigger is held and the cannon is ready. Returns true if it fired.
+ */
+export function stepGun(
+  world: World,
+  shooter: Aircraft,
+  team: Team,
+  gun: Gun,
+  trigger: boolean,
+  events: SimEvent[],
+): boolean {
+  if (shooter.gunCooldown > 0) {
+    shooter.gunCooldown -= 1;
+  }
+  if (!trigger || shooter.gunCooldown > 0) {
+    return false;
+  }
+  fireGun(world, shooter, team, gun, events);
+  return true;
+}
+
+/** Takes hull off the player. Does nothing once the player is destroyed. */
+export function damagePlayer(world: World, amount: number, events: SimEvent[]): void {
+  const { player } = world;
+  if (player.hp <= 0) return;
+  player.hp = Math.max(0, player.hp - amount);
+  events.push({ type: 'hit', team: 'player', x: player.x, y: player.y });
+  if (player.hp === 0) {
+    events.push({
+      type: 'destroyed',
+      team: 'player',
+      x: player.x,
+      y: player.y,
+      heading: player.heading,
+    });
+  }
+}
+
+/**
+ * Takes hull off a bandit and scores the kill if that destroys it. The bandit
+ * stays in `world.bandits` until the end of the step, with `hp` at zero.
+ */
+export function damageBandit(
+  world: World,
+  bandit: Bandit,
+  amount: number,
+  events: SimEvent[],
+): void {
+  if (bandit.hp <= 0) return;
+  bandit.hp = Math.max(0, bandit.hp - amount);
+  events.push({ type: 'hit', team: 'bandit', x: bandit.x, y: bandit.y });
+  if (bandit.hp === 0) {
+    world.kills += 1;
+    world.score += SCORE_PER_KILL;
+    events.push({
+      type: 'destroyed',
+      team: 'bandit',
+      x: bandit.x,
+      y: bandit.y,
+      heading: bandit.heading,
+    });
+  }
+}
+
+/**
+ * How a tick began. `stepBullets` needs it to judge hits over the whole tick
+ * and not just at its end.
+ */
+export interface TickStart {
+  /**
+   * How many rounds were already in the air, counted from the front of
+   * `world.bullets`. Rounds fired during the tick come after them.
+   */
+  readonly rounds: number;
+  /** Where the player was before it moved. */
+  readonly player: Point;
+  /** Where each bandit was before it moved, in `world.bandits` order. */
+  readonly bandits: readonly Point[];
+}
+
+/** The start of a tick in which every round was already flying and no aircraft moved. */
+function standingStart(world: World): TickStart {
+  return { rounds: world.bullets.length, player: world.player, bandits: world.bandits };
+}
+
+/**
+ * When, during the tick, a round first touches a target: 0 at the start of
+ * the tick, 1 at its end, null for a miss.
+ *
+ * The round flew from (x0, y0) to where it is now while the target flew from
+ * `from` to where it is now. Seen from the target, that is one straight path
+ * past a circle that stands still.
+ */
+function touches(
+  bullet: Bullet,
+  x0: number,
+  y0: number,
+  target: Point,
+  from: Point,
+  radius: number,
+): number | null {
+  return segmentCircleEntry(
+    x0 - from.x,
+    y0 - from.y,
+    bullet.x - target.x,
+    bullet.y - target.y,
+    0,
+    0,
+    radius,
+  );
+}
+
+/** Resolves one round's flight this tick, from (x0, y0) to its new position. True if it hit. */
+function strikes(
+  world: World,
+  bullet: Bullet,
+  x0: number,
+  y0: number,
+  start: TickStart,
+  events: SimEvent[],
+): boolean {
+  if (bullet.team === 'player') {
+    // With more than one bandit on the path, the round stops at the first it reaches.
+    let first: Bandit | undefined;
+    let firstAt = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < world.bandits.length; index++) {
+      const bandit = world.bandits[index];
+      if (!bandit || bandit.hp <= 0) continue;
+      const from = start.bandits[index] ?? bandit;
+      const at = touches(bullet, x0, y0, bandit, from, BANDIT_AIRFRAME.radius);
+      if (at !== null && at < firstAt) {
+        first = bandit;
+        firstAt = at;
+      }
+    }
+    if (!first) return false;
+    damageBandit(world, first, 1, events);
+    return true;
+  }
+
+  const { player } = world;
+  if (player.hp <= 0) return false;
+  if (touches(bullet, x0, y0, player, start.player, PLAYER_AIRFRAME.radius) === null) return false;
+  damagePlayer(world, 1, events);
+  return true;
+}
+
+/**
+ * Moves every round that was in the air when the tick began, and resolves hits.
+ *
+ * A round covers up to 16 u in one tick, about the size of its target, and
+ * the target moves as well. So a hit is tested against the whole of both
+ * paths this tick, not just where they end up. Otherwise fast rounds would
+ * pass straight through, and a jet could fly across a round's path unharmed.
+ *
+ * A round fired during this tick left the muzzle at the end of it. It is in
+ * the world but has not flown yet: it starts moving on the next tick, when
+ * its path and its target's cover the same stretch of time.
+ *
+ * @param start how the tick began. Leave it out when nothing but the rounds
+ *   has moved: every round is then taken to be in flight and every aircraft
+ *   to have stood still.
+ */
+export function stepBullets(
+  world: World,
+  events: SimEvent[],
+  start: TickStart = standingStart(world),
+): void {
+  const flying: Bullet[] = [];
+  for (let index = 0; index < world.bullets.length; index++) {
+    const bullet = world.bullets[index];
+    if (!bullet) continue;
+    if (index >= start.rounds) {
+      flying.push(bullet);
+      continue;
+    }
+    const x0 = bullet.x;
+    const y0 = bullet.y;
+    bullet.x += bullet.vx * DT;
+    bullet.y += bullet.vy * DT;
+    bullet.ticksLeft -= 1;
+
+    if (strikes(world, bullet, x0, y0, start, events)) continue;
+    if (bullet.ticksLeft > 0) flying.push(bullet);
+  }
+  world.bullets = flying;
+}

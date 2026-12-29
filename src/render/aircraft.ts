@@ -14,6 +14,14 @@ export const PLAYER_STYLE: AircraftStyle = {
   spine: 'rgb(60 80 100 / 55%)',
 };
 
+/** Bandits are dark red, so they can be told from the player's pale jet at a glance. */
+export const BANDIT_STYLE: AircraftStyle = {
+  body: '#a3443d',
+  outline: 'rgb(30 6 6 / 78%)',
+  canopy: '#2b0f10',
+  spine: 'rgb(64 16 16 / 60%)',
+};
+
 /** Where the drawing pose of an aircraft is this frame. */
 export interface Pose {
   x: number;
