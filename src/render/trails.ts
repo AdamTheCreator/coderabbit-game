@@ -88,9 +88,11 @@ export function createTrail(style: TrailStyle): Trail {
         }
         previous = point;
       }
-      // Join the newest point to where the emitter is drawn right now.
+      // Join the newest point to where the emitter was last drawn. While the
+      // trail is being laid that point is from this tick, so the join is
+      // brand new. Once the updates stop, it ages and fades with the rest.
       if (previous && live) {
-        strokeSegment(ctx, previous.x, previous.y, live.x, live.y, 0);
+        strokeSegment(ctx, previous.x, previous.y, live.x, live.y, tick - previous.tick);
       }
       ctx.globalAlpha = 1;
     },
