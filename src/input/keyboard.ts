@@ -27,6 +27,8 @@ const TURN_RIGHT = ['ArrowRight', 'KeyD'];
 const THROTTLE_UP = ['ArrowUp', 'KeyW'];
 const THROTTLE_DOWN = ['ArrowDown', 'KeyS'];
 const FIRE = 'Space';
+// The simulation sends one missile for each press, so all this reports is whether the key is down.
+const LAUNCH = 'KeyF';
 const ACTIONS: Readonly<Record<string, Action>> = {
   Enter: 'confirm',
   NumpadEnter: 'confirm',
@@ -36,7 +38,14 @@ const ACTIONS: Readonly<Record<string, Action>> = {
 };
 
 /** Keys the game uses, which must not scroll the page or trigger browser defaults. */
-const GAME_KEYS = new Set([...TURN_LEFT, ...TURN_RIGHT, ...THROTTLE_UP, ...THROTTLE_DOWN, FIRE]);
+const GAME_KEYS = new Set([
+  ...TURN_LEFT,
+  ...TURN_RIGHT,
+  ...THROTTLE_UP,
+  ...THROTTLE_DOWN,
+  FIRE,
+  LAUNCH,
+]);
 
 /** Throttle lever travel per second while a throttle key is held. */
 const LEVER_RATE = 0.9;
@@ -84,7 +93,7 @@ export function createKeyboard(target: Window, onAction: (action: Action) => voi
       const turn = (anyHeld(TURN_RIGHT) ? 1 : 0) - (anyHeld(TURN_LEFT) ? 1 : 0);
       const push = (anyHeld(THROTTLE_UP) ? 1 : 0) - (anyHeld(THROTTLE_DOWN) ? 1 : 0);
       lever = clamp(lever + push * LEVER_RATE * dt, 0, 1);
-      return { turn, throttle: lever, fire: held.has(FIRE) };
+      return { turn, throttle: lever, fire: held.has(FIRE), launch: held.has(LAUNCH) };
     },
     resetLever(value) {
       lever = clamp(value, 0, 1);
