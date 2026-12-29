@@ -45,6 +45,11 @@ body {
 .hud {
   position: fixed;
   inset: 0;
+  /* Flight panel top left, combat panel top right, and the row between them left free. */
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 12px 16px;
+  align-content: start;
   padding: 16px;
   pointer-events: none;
   text-shadow: 0 0 8px rgb(157 255 217 / 35%);
@@ -108,9 +113,7 @@ body {
 }
 
 .hud-panel-combat {
-  position: absolute;
-  top: 16px;
-  right: 16px;
+  grid-column: 3;
 }
 
 .hud-panel-combat .hud-row {
@@ -183,15 +186,44 @@ body {
 
 .hud-hint {
   position: absolute;
+  right: 16px;
   bottom: 18px;
-  left: 50%;
+  left: 16px;
   margin: 0;
-  transform: translateX(-50%);
   color: var(--hud-dim);
   font-size: 13px;
   letter-spacing: 0.08em;
-  white-space: nowrap;
+  text-align: center;
   animation: fade-out 1.2s ease-in 7s forwards;
+}
+
+/*
+ * Narrow windows.
+ *
+ * Below 820px a wave announcement no longer fits between the two panels. It
+ * and the stall warning take rows of their own underneath, so they can never
+ * cover an instrument, whatever they say.
+ */
+@media (max-width: 820px) {
+  .hud-banner,
+  .hud-warning {
+    position: static;
+    grid-column: 1 / -1;
+    justify-self: center;
+    transform: none;
+  }
+
+  .hud-banner {
+    text-align: center;
+    white-space: normal;
+  }
+}
+
+/* Below 420px the panels no longer fit side by side: the combat panel goes under the flight panel. */
+@media (max-width: 420px) {
+  .hud-panel-combat {
+    grid-column: 1 / -1;
+  }
 }
 
 @keyframes blink {
