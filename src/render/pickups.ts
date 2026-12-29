@@ -1,10 +1,11 @@
-import { DT, PICKUP_LIFE_TICKS, SHIELD_POINTS, ticks } from '../sim/config';
+import { BOOST_KINDS } from '../sim/boosts';
+import { BOOST_TICKS, DT, PICKUP_LIFE_TICKS, SHIELD_POINTS, ticks } from '../sim/config';
 import { TAU } from '../sim/math';
-import type { Pickup, PickupKind } from '../sim/types';
+import type { BoostKind, Pickup, PickupKind } from '../sim/types';
 
 /*
  * What pickups look like: afloat, waiting to be collected, and worn, as the
- * shield round the player's jet.
+ * shield round the player's jet and the rings that time its boosts.
  *
  * Everything here is worked out from the world and the time, so there is no
  * state to keep and nothing moves while the game is paused.
@@ -29,6 +30,10 @@ const WARNING_TICKS = ticks(3);
 const SHIELD_RADIUS = 36;
 /** Gap between the arcs of the shield (rad). */
 const SHIELD_GAP = 0.3;
+/** Radius of the ring that times each boost (u). They sit outside the shield. */
+const BOOST_RADIUS: Readonly<Record<BoostKind, number>> = { twin: 43, agility: 49 };
+/** A boost's ring blinks for this long before the boost runs out (ticks). */
+const BOOST_WARNING_TICKS = ticks(3);
 
 /** Draws the sign for one kind of pickup, about 18 u across, centred on the origin. */
 function drawSign(ctx: CanvasRenderingContext2D, kind: PickupKind): void {
@@ -48,13 +53,32 @@ function drawSign(ctx: CanvasRenderingContext2D, kind: PickupKind): void {
       ctx.lineTo(-8.5, top + 9.5);
       ctx.closePath();
     }
-  } else {
+  } else if (kind === 'shield') {
     // A shield.
     ctx.moveTo(-7.5, -8);
     ctx.lineTo(7.5, -8);
     ctx.lineTo(7.5, 0);
     ctx.quadraticCurveTo(7.5, 6.5, 0, 9.5);
     ctx.quadraticCurveTo(-7.5, 6.5, -7.5, 0);
+    ctx.closePath();
+  } else if (kind === 'twin') {
+    // Two rounds, side by side.
+    for (const left of [-7.5, 1.5]) {
+      ctx.moveTo(left, 8.5);
+      ctx.lineTo(left, -3);
+      ctx.lineTo(left + 3, -8.5);
+      ctx.lineTo(left + 6, -3);
+      ctx.lineTo(left + 6, 8.5);
+      ctx.closePath();
+    }
+  } else {
+    // An arrow most of the way round a small circle: a tight turn.
+    ctx.arc(0.5, -1, 8, Math.PI, 2.5 * Math.PI);
+    ctx.arc(0.5, -1, 4.4, 2.5 * Math.PI, Math.PI, true);
+    ctx.closePath();
+    ctx.moveTo(0.5, 0.6);
+    ctx.lineTo(-6.5, 5.2);
+    ctx.lineTo(0.5, 9.8);
     ctx.closePath();
   }
   ctx.fill();
@@ -180,6 +204,49 @@ export function drawShield(
       turn + i * arc + SHIELD_GAP / 2,
       turn + (i + 1) * arc - SHIELD_GAP / 2,
     );
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Draws a ring round the player's jet for each boost that is running. The
+ * ring is a clock: it starts whole and runs down to nothing as the boost does.
+ *
+ * @param boosts ticks left of each boost
+ * @param alpha how far into the next simulation step this frame is (0 to 1)
+ * @param seconds simulated time, which blinks a ring that is about to run out; pass 0 to hold it still
+ */
+export function drawBoosts(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  boosts: Readonly<Record<BoostKind, number>>,
+  alpha: number,
+  seconds: number,
+): void {
+  ctx.lineCap = 'butt';
+  for (const kind of BOOST_KINDS) {
+    const left = boosts[kind] - alpha;
+    if (left <= 0) continue;
+    const radius = BOOST_RADIUS[kind];
+    const share = Math.min(left / BOOST_TICKS[kind], 1);
+    const ending = left < BOOST_WARNING_TICKS;
+    const fade = ending && Math.sin(seconds * 16) < 0 ? 0.35 : 1;
+
+    ctx.strokeStyle = PICKUP_COLOR[kind];
+    // The whole ring, faintly, so what is left can be judged against it.
+    ctx.globalAlpha = 0.14;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, TAU);
+    ctx.stroke();
+
+    // What is left, clockwise from the top.
+    ctx.globalAlpha = 0.8 * fade;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + TAU * share);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;

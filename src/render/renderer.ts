@@ -1,3 +1,4 @@
+import { playerAirframe } from '../sim/boosts';
 import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME } from '../sim/config';
 import type { Aircraft, Airframe, PickupKind, SimEvent, World } from '../sim/types';
 import type { Pose } from './aircraft';
@@ -15,7 +16,7 @@ import { createEffects } from './effects';
 import { hash2 } from './hash';
 import type { MarkerStyle } from './markers';
 import { drawEdgeMarkers } from './markers';
-import { PICKUP_COLOR, drawPickups, drawShield } from './pickups';
+import { PICKUP_COLOR, drawBoosts, drawPickups, drawShield } from './pickups';
 import { drawTracers } from './tracers';
 import type { AircraftTrails, Emitter } from './trails';
 import { createAircraftTrails } from './trails';
@@ -145,9 +146,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       const seconds = now * DT;
       const { player, tick } = world;
       const alive = player.hp > 0;
-      const at = poseOf(player, PLAYER_AIRFRAME, 0);
+      // The airframe the jet has now, so that a boosted turn banks it no further than a plain one.
+      const airframe = playerAirframe(player);
+      const at = poseOf(player, airframe, 0);
       // A wreck no longer moves, so it must not be drawn ahead of where it is.
-      const live = poseOf(player, PLAYER_AIRFRAME, alive ? lead : 0);
+      const live = poseOf(player, airframe, alive ? lead : 0);
 
       // The camera looks a little ahead of the jet, more so at speed, and
       // swings round smoothly when the jet turns.
@@ -201,6 +204,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
         }
       }
       if (alive) {
+        // Judged against the plain jet's limit: vapour is a matter of how hard the
+        // air is worked, so a jet with the agility boost streams more of it.
         layTrails(playerTrails, player, PLAYER_AIRFRAME, at, live, tick);
       }
       playerTrails.draw(ctx, tick);
@@ -221,6 +226,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
           effects.shieldFlash(now),
           calm ? 0 : seconds,
         );
+        drawBoosts(ctx, live.x, live.y, player.boosts, alpha, calm ? 0 : seconds);
       }
       effects.drawAbove(ctx, now);
 
