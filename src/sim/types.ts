@@ -50,6 +50,11 @@ export interface Gun {
   readonly spread: number;
   /** How far ahead of the aircraft's centre a round appears (u). */
   readonly muzzleOffset: number;
+  /**
+   * Where each barrel sits, as a distance to the right of the nose (u).
+   * Every shot sends one round from each barrel.
+   */
+  readonly barrels: readonly number[];
 }
 
 export type Team = 'player' | 'bandit';
@@ -80,12 +85,21 @@ export interface Aircraft {
   gunCooldown: number;
 }
 
+/**
+ * Something a pickup lends the player's jet for a while.
+ * - twin: a second cannon, so every shot is two rounds
+ * - agility: a tighter, quicker turn
+ */
+export type BoostKind = 'twin' | 'agility';
+
 /** The player's jet: an aircraft, plus what pickups have added to it. */
 export interface PlayerJet extends Aircraft {
   /** Hull points the jet can hold. Armour raises it. */
   maxHp: number;
   /** Shield points left. Damage comes off the shield before it reaches the hull. */
   shield: number;
+  /** Ticks left of each boost. Zero when the jet does not have it. */
+  boosts: Record<BoostKind, number>;
 }
 
 /**
@@ -125,8 +139,9 @@ export interface Bullet {
  * - repair: gives back some hull
  * - armour: raises the number of hull points the jet can hold
  * - shield: takes the next few points of damage in place of the hull
+ * - twin, agility: start that boost
  */
-export type PickupKind = 'repair' | 'armour' | 'shield';
+export type PickupKind = 'repair' | 'armour' | 'shield' | BoostKind;
 
 /** Something a destroyed bandit left behind. It floats where it fell until collected or sunk. */
 export interface Pickup {

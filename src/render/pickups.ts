@@ -15,6 +15,8 @@ export const PICKUP_COLOR: Readonly<Record<PickupKind, string>> = {
   repair: '#7dff8a',
   armour: '#ffc857',
   shield: '#6fd0ff',
+  twin: '#ff8ad8',
+  agility: '#b8a4ff',
 };
 
 /** Radius of a pickup's badge (u). */

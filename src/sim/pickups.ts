@@ -1,5 +1,6 @@
 import {
   ARMOUR_MAX_HP,
+  BOOST_TICKS,
   PICKUP_DROP_CHANCE,
   PICKUP_LIFE_TICKS,
   PICKUP_REACH,
@@ -16,14 +17,24 @@ import type { Pickup, PickupKind, SimEvent, World } from './types';
  * Every kind of pickup, in the order the draw considers them. The order is
  * part of the game's behaviour: changing it changes which kind a seed gives.
  */
-export const PICKUP_KINDS: readonly PickupKind[] = ['repair', 'shield', 'armour'];
+export const PICKUP_KINDS: readonly PickupKind[] = [
+  'repair',
+  'shield',
+  'armour',
+  'twin',
+  'agility',
+];
 
-/** True if collecting a pickup of this kind would do the player's jet any good right now. */
+/**
+ * True if the player's jet has a use for a pickup of this kind right now. It
+ * has a use for a boost it does not have, and for one it has half used up.
+ */
 export function isUseful(world: World, kind: PickupKind): boolean {
   const { player } = world;
   if (kind === 'repair') return player.hp < player.maxHp;
   if (kind === 'armour') return player.maxHp < ARMOUR_MAX_HP;
-  return player.shield < SHIELD_POINTS;
+  if (kind === 'shield') return player.shield < SHIELD_POINTS;
+  return player.boosts[kind] <= BOOST_TICKS[kind] / 2;
 }
 
 /** Draws a kind from those the jet has a use for, by weight. Null if it has a use for none. */
@@ -81,8 +92,11 @@ function collect(world: World, kind: PickupKind): void {
       player.maxHp += 1;
       player.hp += 1;
     }
-  } else {
+  } else if (kind === 'shield') {
     player.shield = Math.max(player.shield, SHIELD_POINTS);
+  } else {
+    // A boost starts again from full. What was left of the old one is not added.
+    player.boosts[kind] = BOOST_TICKS[kind];
   }
 }
 

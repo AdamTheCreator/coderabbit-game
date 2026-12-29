@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { BOOST_KINDS } from './boosts';
 import {
   ARMOUR_MAX_HP,
+  BOOST_TICKS,
   PICKUP_DROP_CHANCE,
   PICKUP_LIFE_TICKS,
   PICKUP_REACH,
@@ -15,25 +17,38 @@ import { emptySky, makePickup } from './testing';
 import type { PickupKind, SimEvent, World } from './types';
 import { cloneWorld } from './world';
 
-/** A jet with hull missing, room for armour and no shield: it has a use for every kind. */
+/**
+ * A jet with hull missing, room for armour, no shield and no boost running:
+ * it has a use for every kind.
+ */
 function needy(seed = 1): World {
   const world = emptySky(seed);
   world.player.hp = PLAYER_MAX_HP - 1;
   return world;
 }
 
-/** A jet with all the armour, hull and shield it can carry: it has a use for nothing. */
+/**
+ * A jet with all the armour, hull and shield it can carry, and both boosts
+ * fresh: it has a use for nothing.
+ */
 function sated(seed = 1): World {
   const world = emptySky(seed);
   world.player.maxHp = ARMOUR_MAX_HP;
   world.player.hp = ARMOUR_MAX_HP;
   world.player.shield = SHIELD_POINTS;
+  world.player.boosts = { ...BOOST_TICKS };
   return world;
 }
 
 /** How many pickups of each kind are afloat. */
 function countKinds(world: World): Record<PickupKind, number> {
-  const counts: Record<PickupKind, number> = { repair: 0, armour: 0, shield: 0 };
+  const counts: Record<PickupKind, number> = {
+    repair: 0,
+    armour: 0,
+    shield: 0,
+    twin: 0,
+    agility: 0,
+  };
   for (const pickup of world.pickups) counts[pickup.kind] += 1;
   return counts;
 }
@@ -62,8 +77,32 @@ describe('isUseful', () => {
     expect(isUseful(world, 'shield')).toBe(false);
   });
 
-  it('knows every kind there is a weight for', () => {
+  it('wants a boost the jet does not have, or has at least half used up', () => {
+    for (const kind of BOOST_KINDS) {
+      const world = emptySky();
+      const full = BOOST_TICKS[kind];
+      expect(isUseful(world, kind), `${kind}, not running`).toBe(true);
+
+      world.player.boosts[kind] = full;
+      expect(isUseful(world, kind), `${kind}, fresh`).toBe(false);
+      world.player.boosts[kind] = Math.floor(full / 2) + 1;
+      expect(isUseful(world, kind), `${kind}, just over half left`).toBe(false);
+      world.player.boosts[kind] = Math.floor(full / 2);
+      expect(isUseful(world, kind), `${kind}, half left`).toBe(true);
+    }
+  });
+
+  it('judges each boost by itself', () => {
+    const world = emptySky();
+    world.player.boosts.twin = BOOST_TICKS.twin;
+    expect(isUseful(world, 'twin')).toBe(false);
+    expect(isUseful(world, 'agility')).toBe(true);
+  });
+
+  it('knows every kind there is a weight for, and every boost', () => {
     expect([...PICKUP_KINDS].sort()).toEqual(Object.keys(PICKUP_WEIGHTS).sort());
+    for (const kind of BOOST_KINDS) expect(PICKUP_KINDS).toContain(kind);
+    expect([...BOOST_KINDS].sort()).toEqual(Object.keys(BOOST_TICKS).sort());
   });
 });
 
@@ -137,11 +176,17 @@ describe('dropPickup', () => {
     fullArmour.player.maxHp = ARMOUR_MAX_HP;
     const fullShield = needy();
     fullShield.player.shield = SHIELD_POINTS;
+    const freshTwin = needy();
+    freshTwin.player.boosts.twin = BOOST_TICKS.twin;
+    const freshAgility = needy();
+    freshAgility.player.boosts.agility = BOOST_TICKS.agility;
 
     const cases: [World, PickupKind][] = [
       [fullHull, 'repair'],
       [fullArmour, 'armour'],
       [fullShield, 'shield'],
+      [freshTwin, 'twin'],
+      [freshAgility, 'agility'],
     ];
     for (const [world, unwanted] of cases) {
       for (let trial = 0; trial < 300; trial++) dropPickup(world, 0, 0, true, []);
@@ -227,6 +272,29 @@ describe('stepPickups', () => {
       expect(world.player.shield).toBe(SHIELD_POINTS);
     }
     expect(world.player.hp).toBe(PLAYER_MAX_HP);
+  });
+
+  it('a boost starts from full, and one already running is not added to', () => {
+    for (const kind of BOOST_KINDS) {
+      const other = BOOST_KINDS.find((candidate) => candidate !== kind);
+      if (!other) throw new Error('there is only one boost');
+      const world = emptySky();
+      world.player.boosts[other] = 77;
+
+      for (const running of [0, 100, BOOST_TICKS[kind]]) {
+        world.player.boosts[kind] = running;
+        world.pickups.push(makePickup({ kind }));
+        stepPickups(world, []);
+        expect(world.player.boosts[kind], `${kind}, with ${running} ticks running`).toBe(
+          BOOST_TICKS[kind],
+        );
+      }
+      // Nothing else about the jet changes.
+      expect(world.player.boosts[other]).toBe(77);
+      expect(world.player.hp).toBe(PLAYER_MAX_HP);
+      expect(world.player.maxHp).toBe(PLAYER_MAX_HP);
+      expect(world.player.shield).toBe(0);
+    }
   });
 
   it('scores every pickup, and collects all that are in reach at once', () => {

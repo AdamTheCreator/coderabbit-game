@@ -1,4 +1,4 @@
-import type { Airframe, Gun, PickupKind } from './types';
+import type { Airframe, BoostKind, Gun, PickupKind } from './types';
 
 /*
  * Every gameplay number lives in this file, so that a change in how the game
@@ -55,6 +55,19 @@ export const PLAYER_AIRFRAME: Airframe = {
 };
 
 /**
+ * The player's jet with the agility boost. Its circle is a quarter tighter
+ * (76 u across the radius, down from 100 u), it rolls into a turn faster, and
+ * turning costs it less speed: held at full stick and full throttle it settles
+ * near 232 u/s and comes round a quarter faster than the plain jet.
+ */
+export const AGILE_AIRFRAME: Airframe = {
+  ...PLAYER_AIRFRAME,
+  maxTurnRate: 3.4,
+  inducedDrag: 12,
+  rollRate: 13,
+};
+
+/**
  * A bandit. It turns worse than the player's jet and is slower flat out, so
  * the player wins a one-on-one by flying well and loses by being outnumbered.
  * But it is faster than the player's cruise speed (about 359 u/s at the
@@ -95,6 +108,13 @@ export const PLAYER_GUN: Gun = {
   lifeTicks: ticks(0.7),
   spread: 0.012,
   muzzleOffset: 30,
+  barrels: [0],
+};
+
+/** The player's cannon with the twin boost: the same gun twice, one each side of the nose. */
+export const TWIN_GUN: Gun = {
+  ...PLAYER_GUN,
+  barrels: [-9, 9],
 };
 
 /** 7.5 rounds a second in short bursts, reaching 558 u. Slower rounds can be dodged. */
@@ -104,6 +124,7 @@ export const BANDIT_GUN: Gun = {
   lifeTicks: ticks(0.9),
   spread: 0.035,
   muzzleOffset: 30,
+  barrels: [0],
 };
 
 /** How far a round from `gun` travels before it expires (u). */
@@ -155,11 +176,17 @@ export const PICKUP_REACH = 36;
 /**
  * How likely each kind is, compared with the others. Only kinds the jet has a
  * use for at that moment are in the draw.
+ *
+ * The boosts are the rare ones. Each one in the draw is a repair or a shield
+ * that is not, and the jet lives on those: at twice this weight the built-in
+ * pilot's flights were a fifth shorter.
  */
 export const PICKUP_WEIGHTS: Readonly<Record<PickupKind, number>> = {
   repair: 3,
   shield: 2,
   armour: 1,
+  twin: 1,
+  agility: 1,
 };
 /** Hull points a repair gives back. */
 export const REPAIR_HP = 2;
@@ -167,6 +194,14 @@ export const REPAIR_HP = 2;
 export const ARMOUR_MAX_HP = 8;
 /** Shield points a shield gives. A second shield tops the first up: they do not add. */
 export const SHIELD_POINTS = 3;
+/**
+ * Ticks each boost lasts. Collecting one that is already running starts it
+ * again from full: what was left of the old one is not added.
+ */
+export const BOOST_TICKS: Readonly<Record<BoostKind, number>> = {
+  twin: ticks(12),
+  agility: ticks(12),
+};
 
 // ---------- Waves and score ----------
 

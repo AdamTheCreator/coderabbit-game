@@ -1,10 +1,10 @@
 import { stepBandits } from './ai';
+import { noBoosts, playerAirframe, playerGun, stepBoosts } from './boosts';
 import {
   CRUISE_THROTTLE,
   DT,
   FIRST_WAVE_TICKS,
   PLAYER_AIRFRAME,
-  PLAYER_GUN,
   PLAYER_MAX_HP,
   RAM_DAMAGE,
   RAM_DISTANCE,
@@ -36,6 +36,7 @@ export function createWorld(seed: number): World {
       gunCooldown: 0,
       maxHp: PLAYER_MAX_HP,
       shield: 0,
+      boosts: noBoosts(),
     },
     bandits: [],
     bullets: [],
@@ -109,8 +110,11 @@ export function step(world: World, controls: Controls): SimEvent[] {
   };
 
   if (player.hp > 0) {
-    stepFlight(player, PLAYER_AIRFRAME, controls, DT);
-    stepGun(world, player, 'player', PLAYER_GUN, controls.fire === true, events);
+    // A boost collected on one tick is flown with from the next, for exactly as
+    // many ticks as it lasts: the timers run down after the jet has used them.
+    stepFlight(player, playerAirframe(player), controls, DT);
+    stepGun(world, player, 'player', playerGun(player), controls.fire === true, events);
+    stepBoosts(player);
   }
   stepBandits(world, events);
   stepBullets(world, events, start);

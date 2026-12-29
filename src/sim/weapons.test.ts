@@ -10,6 +10,7 @@ import {
   RAM_DAMAGE,
   SCORE_PER_KILL,
   SHIELD_POINTS,
+  TWIN_GUN,
   gunRange,
 } from './config';
 import { HANDS_OFF, emptySky, makeBandit } from './testing';
@@ -64,6 +65,20 @@ describe('stepGun', () => {
     }
     expect(stepGun(world, world.player, 'player', PLAYER_GUN, true, [])).toBe(true);
   });
+
+  it('a twin cannon fires two rounds where the plain cannon fires one, and no more often', () => {
+    const world = emptySky();
+    const roundsPerTick: number[] = [];
+    for (let tick = 0; tick < 60; tick++) {
+      const before = world.bullets.length;
+      stepGun(world, world.player, 'player', TWIN_GUN, true, []);
+      roundsPerTick.push(world.bullets.length - before);
+    }
+    // Rounds leave in pairs, on the ticks the plain cannon would have fired.
+    expect(roundsPerTick.filter((rounds) => rounds !== 0)).toEqual(new Array(12).fill(2));
+    expect(roundsPerTick.indexOf(2)).toBe(0);
+    expect(roundsPerTick.indexOf(2, 1)).toBe(TWIN_GUN.intervalTicks);
+  });
 });
 
 describe('fireGun', () => {
@@ -99,6 +114,61 @@ describe('fireGun', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: 'shot', team: 'player' });
   });
+
+  it('a twin cannon sends a round from each side of the nose', () => {
+    const world = emptySky();
+    const { player } = world;
+    player.x = 40;
+    player.y = -25;
+    player.heading = 0.5;
+    const events: SimEvent[] = [];
+    fireGun(world, player, 'player', TWIN_GUN, events);
+
+    expect(world.bullets).toHaveLength(2);
+    const cos = Math.cos(player.heading);
+    const sin = Math.sin(player.heading);
+    world.bullets.forEach((round, index) => {
+      // Seen from the jet: how far ahead of its centre the round starts, and how far right of its nose.
+      const dx = round.x - player.x;
+      const dy = round.y - player.y;
+      expect(dx * cos + dy * sin).toBeCloseTo(TWIN_GUN.muzzleOffset, 9);
+      expect(-dx * sin + dy * cos).toBeCloseTo(TWIN_GUN.barrels[index] ?? Number.NaN, 9);
+
+      expect(Math.hypot(round.vx, round.vy)).toBeCloseTo(TWIN_GUN.speed, 9);
+      const direction = Math.atan2(round.vy, round.vx);
+      expect(Math.abs(direction - player.heading)).toBeLessThanOrEqual(TWIN_GUN.spread + 1e-9);
+      expect(round.team).toBe('player');
+      expect(round.ticksLeft).toBe(TWIN_GUN.lifeTicks);
+      // Each round is reported where it left its barrel.
+      expect(events[index]).toMatchObject({ type: 'shot', team: 'player', x: round.x, y: round.y });
+    });
+    expect(events).toHaveLength(2);
+    expect(player.gunCooldown).toBe(TWIN_GUN.intervalTicks);
+  });
+
+  it('aims each barrel of a twin cannon by itself', () => {
+    const world = emptySky();
+    for (let shot = 0; shot < 100; shot++) {
+      world.bullets = [];
+      fireGun(world, world.player, 'player', TWIN_GUN, []);
+      const [left, right] = world.bullets;
+      if (!left || !right) throw new Error('a twin shot is two rounds');
+      expect(Math.atan2(left.vy, left.vx)).not.toBe(Math.atan2(right.vy, right.vx));
+    }
+  });
+
+  it('draws one random number for each barrel, so the plain cannon still draws one a shot', () => {
+    const plain = emptySky(9);
+    const twin = cloneWorld(plain);
+    const twice = cloneWorld(plain);
+    fireGun(plain, plain.player, 'player', PLAYER_GUN, []);
+    fireGun(twin, twin.player, 'player', TWIN_GUN, []);
+    fireGun(twice, twice.player, 'player', PLAYER_GUN, []);
+    fireGun(twice, twice.player, 'player', PLAYER_GUN, []);
+
+    expect(twin.rng).not.toEqual(plain.rng);
+    expect(twin.rng).toEqual(twice.rng);
+  });
 });
 
 describe('stepBullets', () => {
@@ -131,6 +201,19 @@ describe('stepBullets', () => {
     expect(bandit.hp).toBe(BANDIT_HP - 1);
     expect(world.bullets).toHaveLength(0);
     expect(events).toEqual([{ type: 'hit', team: 'bandit', x: 200, y: 0 }]);
+  });
+
+  it('both rounds of a twin shot hit a bandit that is dead ahead', () => {
+    const world = emptySky();
+    const bandit = makeBandit({ x: 300, y: 0 });
+    world.bandits.push(bandit);
+    fireGun(world, world.player, 'player', TWIN_GUN, []);
+
+    for (let tick = 0; tick < 30 && world.bullets.length > 0; tick++) {
+      stepBullets(world, []);
+    }
+    expect(bandit.hp).toBe(BANDIT_HP - 2);
+    expect(world.bullets).toHaveLength(0);
   });
 
   it('does not let a fast round jump over a target between two ticks', () => {
@@ -372,6 +455,18 @@ describe('damage', () => {
     damagePlayer(world, 1, events);
     expect(world.player.hp).toBe(0);
     expect(events.map((event) => event.type)).toEqual(['hit', 'destroyed']);
+  });
+
+  it('a jet keeps its boosts while it is only damaged, and loses them when it is destroyed', () => {
+    const world = emptySky();
+    world.player.boosts = { twin: 300, agility: 40 };
+    for (let hit = 0; hit < PLAYER_MAX_HP - 1; hit++) damagePlayer(world, 1, []);
+    expect(world.player.hp).toBe(1);
+    expect(world.player.boosts).toEqual({ twin: 300, agility: 40 });
+
+    damagePlayer(world, 1, []);
+    expect(world.player.hp).toBe(0);
+    expect(world.player.boosts).toEqual({ twin: 0, agility: 0 });
   });
 });
 

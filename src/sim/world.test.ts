@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { BOOST_KINDS } from './boosts';
 import {
   ARMOUR_MAX_HP,
   BANDIT_AIRFRAME,
   BANDIT_HP,
+  BOOST_TICKS,
   CRUISE_THROTTLE,
   DT,
   MAX_BANDITS,
   PICKUP_DROP_CHANCE,
   PLAYER_AIRFRAME,
+  PLAYER_GUN,
   PLAYER_MAX_HP,
   RAM_DAMAGE,
   RAM_DISTANCE,
@@ -18,9 +21,10 @@ import {
   SHIELD_POINTS,
   ticks,
 } from './config';
+import { turnRateLimit } from './flight';
 import { createRng, nextFloat, nextRange } from './rng';
 import { HANDS_OFF, emptySky, makeBandit, makePickup } from './testing';
-import type { Controls, SimEvent, World } from './types';
+import type { Aircraft, Controls, SimEvent, World } from './types';
 import { cloneWorld, createWorld, elapsedSeconds, isOver, step } from './world';
 
 /** A repeatable stream of pilot inputs, independent of the world's own RNG. */
@@ -70,6 +74,7 @@ describe('createWorld', () => {
       expect(player.hp).toBe(PLAYER_MAX_HP);
       expect(player.maxHp).toBe(PLAYER_MAX_HP);
       expect(player.shield).toBe(0);
+      expect(player.boosts).toEqual({ twin: 0, agility: 0 });
       expect(isOver(world)).toBe(false);
     }
   });
@@ -176,6 +181,10 @@ describe('step', () => {
         expect(player.maxHp).toBeLessThanOrEqual(ARMOUR_MAX_HP);
         expect(player.shield).toBeGreaterThanOrEqual(0);
         expect(player.shield).toBeLessThanOrEqual(SHIELD_POINTS);
+        for (const kind of BOOST_KINDS) {
+          expect(player.boosts[kind]).toBeGreaterThanOrEqual(0);
+          expect(player.boosts[kind]).toBeLessThanOrEqual(BOOST_TICKS[kind]);
+        }
         expect(world.bandits.length).toBeLessThanOrEqual(MAX_BANDITS);
         for (const bandit of world.bandits) {
           // Destroyed bandits are gone by the end of the step.
@@ -305,16 +314,108 @@ describe('step', () => {
   });
 });
 
+describe('boosts', () => {
+  const FIRING: Controls = { ...HANDS_OFF, fire: true };
+  const HARD_RIGHT: Controls = { turn: 1, throttle: 1, fire: false };
+
+  /** How many rounds the player's cannon sent off in one step. */
+  function roundsFired(events: readonly SimEvent[]): number {
+    return events.filter((event) => event.type === 'shot' && event.team === 'player').length;
+  }
+
+  it('a twin cannon fires in pairs from the tick after it is collected, for exactly as long as it lasts', () => {
+    const world = emptySky();
+    world.pickups.push(makePickup({ kind: 'twin', x: 0, y: 0 }));
+
+    // The jet fires before it reaches the pickup: this shot is still a single round.
+    expect(roundsFired(step(world, FIRING))).toBe(1);
+    expect(world.pickups).toEqual([]);
+    expect(world.player.boosts.twin).toBe(BOOST_TICKS.twin);
+
+    let pairs = 0;
+    for (let tick = 0; tick < BOOST_TICKS.twin; tick++) {
+      const rounds = roundsFired(step(world, FIRING));
+      expect([0, 2]).toContain(rounds);
+      if (rounds === 2) pairs += 1;
+    }
+    expect(pairs).toBe(Math.floor(BOOST_TICKS.twin / PLAYER_GUN.intervalTicks));
+    expect(world.player.boosts.twin).toBe(0);
+
+    // The boost is over: one round a shot again, at the same rate.
+    const after: number[] = [];
+    for (let tick = 0; tick < ticks(1); tick++) {
+      after.push(roundsFired(step(world, FIRING)));
+    }
+    expect(after.filter((rounds) => rounds !== 0)).toEqual(new Array(12).fill(1));
+  });
+
+  it('agility turns the jet in a tighter circle, and brings it round faster', () => {
+    const plain = emptySky();
+    const agile = emptySky();
+    agile.player.boosts.agility = BOOST_TICKS.agility;
+
+    // Long enough for both to settle into a steady turn, and shorter than the boost.
+    const flown = ticks(6);
+    expect(flown).toBeLessThan(BOOST_TICKS.agility);
+    let plainTurned = 0;
+    let agileTurned = 0;
+    for (let tick = 0; tick < flown; tick++) {
+      step(plain, HARD_RIGHT);
+      step(agile, HARD_RIGHT);
+      plainTurned += plain.player.turnRate * DT;
+      agileTurned += agile.player.turnRate * DT;
+    }
+
+    const radius = (jet: Aircraft): number => jet.speed / jet.turnRate;
+    expect(radius(agile.player)).toBeLessThan(radius(plain.player) * 0.85);
+    expect(agileTurned).toBeGreaterThan(plainTurned * 1.15);
+  });
+
+  it('when agility runs out in the middle of a turn, the jet is back inside its plain limits at once', () => {
+    const world = emptySky();
+    const { player } = world;
+    player.boosts.agility = ticks(2);
+    for (let tick = 0; tick < ticks(2); tick++) step(world, HARD_RIGHT);
+    expect(player.boosts.agility).toBe(0);
+    // It is turning harder than the plain jet can, so the next step has something to undo.
+    expect(player.turnRate).toBeGreaterThan(turnRateLimit(PLAYER_AIRFRAME, player.speed));
+
+    step(world, HARD_RIGHT);
+    expect(player.turnRate).toBeLessThanOrEqual(turnRateLimit(PLAYER_AIRFRAME, player.speed));
+    expect(player.speed).toBeGreaterThanOrEqual(PLAYER_AIRFRAME.stallSpeed);
+  });
+
+  it('one boost does nothing for the other', () => {
+    const twin = emptySky();
+    twin.player.boosts.twin = BOOST_TICKS.twin;
+    const plain = emptySky();
+    // Flown the same way without firing, a jet with the twin cannon goes exactly where a plain one does.
+    for (let tick = 0; tick < ticks(2); tick++) {
+      step(twin, HARD_RIGHT);
+      step(plain, HARD_RIGHT);
+    }
+    expect({ ...twin.player, boosts: null }).toEqual({ ...plain.player, boosts: null });
+
+    // And an agile jet still fires one round a shot.
+    const agile = emptySky();
+    agile.player.boosts.agility = BOOST_TICKS.agility;
+    expect(roundsFired(step(agile, FIRING))).toBe(1);
+  });
+});
+
 describe('once the player is destroyed', () => {
   function wreckedWorld(): World {
     const world = run(createWorld(19), scriptedControls(4, 300));
     world.player.hp = 0;
+    // Whatever boosts were running stop where they were: nothing about a wreck changes.
+    world.player.boosts = { twin: 100, agility: 100 };
     return world;
   }
 
   it('the flight is over and the wreck neither flies nor fires', () => {
     const world = wreckedWorld();
-    const wreck = { ...world.player };
+    // A copy all the way down: the jet's boosts are an object of their own.
+    const wreck = cloneWorld(world).player;
     const playerRounds = world.bullets.filter((bullet) => bullet.team === 'player').length;
     expect(isOver(world)).toBe(true);
 

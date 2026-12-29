@@ -1,9 +1,14 @@
+import { noBoosts } from './boosts';
 import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME, SCORE_PER_KILL } from './config';
 import { segmentCircleEntry } from './math';
 import { nextRange } from './rng';
 import type { Aircraft, Bandit, Bullet, Gun, Point, SimEvent, Team, World } from './types';
 
-/** Fires one round from `shooter`'s nose and starts the cannon's cooldown. */
+/**
+ * Fires one shot, which is a round from each of the gun's barrels, and starts
+ * the cannon's cooldown. Every round draws its own aiming error, so a gun
+ * with two barrels draws two random numbers a shot.
+ */
 export function fireGun(
   world: World,
   shooter: Aircraft,
@@ -11,20 +16,25 @@ export function fireGun(
   gun: Gun,
   events: SimEvent[],
 ): void {
-  // No two rounds leave the barrel on quite the same line.
-  const heading = shooter.heading + nextRange(world.rng, -gun.spread, gun.spread);
-  const x = shooter.x + Math.cos(shooter.heading) * gun.muzzleOffset;
-  const y = shooter.y + Math.sin(shooter.heading) * gun.muzzleOffset;
-  world.bullets.push({
-    x,
-    y,
-    vx: Math.cos(heading) * gun.speed,
-    vy: Math.sin(heading) * gun.speed,
-    ticksLeft: gun.lifeTicks,
-    team,
-  });
+  const cos = Math.cos(shooter.heading);
+  const sin = Math.sin(shooter.heading);
+  for (const barrel of gun.barrels) {
+    // No two rounds leave a barrel on quite the same line.
+    const heading = shooter.heading + nextRange(world.rng, -gun.spread, gun.spread);
+    // Ahead of the aircraft's centre, and `barrel` to the right of its nose.
+    const x = shooter.x + cos * gun.muzzleOffset - sin * barrel;
+    const y = shooter.y + sin * gun.muzzleOffset + cos * barrel;
+    world.bullets.push({
+      x,
+      y,
+      vx: Math.cos(heading) * gun.speed,
+      vy: Math.sin(heading) * gun.speed,
+      ticksLeft: gun.lifeTicks,
+      team,
+    });
+    events.push({ type: 'shot', team, x, y, heading });
+  }
   shooter.gunCooldown = gun.intervalTicks;
-  events.push({ type: 'shot', team, x, y, heading });
 }
 
 /**
@@ -51,7 +61,8 @@ export function stepGun(
 
 /**
  * Damages the player's jet. The shield takes what it can and the hull takes
- * the rest. Does nothing once the player is destroyed.
+ * the rest. A jet that is destroyed loses whatever boosts it had running.
+ * Does nothing once the player is destroyed.
  */
 export function damagePlayer(world: World, amount: number, events: SimEvent[]): void {
   const { player } = world;
@@ -68,6 +79,7 @@ export function damagePlayer(world: World, amount: number, events: SimEvent[]): 
   player.hp = Math.max(0, player.hp - through);
   events.push({ type: 'hit', team: 'player', x: player.x, y: player.y });
   if (player.hp === 0) {
+    player.boosts = noBoosts();
     events.push({
       type: 'destroyed',
       team: 'player',
