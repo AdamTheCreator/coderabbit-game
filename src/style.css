@@ -10,6 +10,8 @@
   --repair: #7dff8a;
   --armour: #ffc857;
   --shield: #6fd0ff;
+  --twin: #ff8ad8;
+  --agility: #b8a4ff;
   --panel: rgb(4 18 32 / 55%);
   --ink: #04121f;
 
@@ -63,6 +65,8 @@ body {
 .hud-panel {
   display: grid;
   gap: 4px;
+  /* As tall as its own rows: the combat panel grows while a boost is running, and the other must not stretch to match. */
+  align-self: start;
   width: max-content;
   margin: 0;
   padding: 10px 14px;
@@ -163,6 +167,33 @@ body {
   background: var(--shield);
 }
 
+/* A boost that is running: seconds left, and a bar that runs down with it. */
+.hud-boost-twin {
+  --boost: var(--twin);
+}
+
+.hud-boost-agility {
+  --boost: var(--agility);
+}
+
+.hud-boost dt,
+.hud-boost dd {
+  color: var(--boost);
+  text-shadow: none;
+}
+
+.hud-boost .bar {
+  border-color: color-mix(in srgb, var(--boost) 45%, transparent);
+}
+
+.hud-boost .bar-fill {
+  background: var(--boost);
+}
+
+.hud-boost.is-ending dd {
+  animation: blink 0.6s steps(2, jump-none) infinite;
+}
+
 .hud-banner {
   position: absolute;
   top: 12%;
@@ -234,6 +265,14 @@ body {
 
 .hud-notice[data-kind='shield'] {
   color: var(--shield);
+}
+
+.hud-notice[data-kind='twin'] {
+  color: var(--twin);
+}
+
+.hud-notice[data-kind='agility'] {
+  color: var(--agility);
 }
 
 .hud-hint {
@@ -410,6 +449,14 @@ kbd {
   color: var(--shield);
 }
 
+.tip-twin {
+  color: var(--twin);
+}
+
+.tip-agility {
+  color: var(--agility);
+}
+
 #screen-over h2 {
   color: #ffe1dc;
   text-shadow: 0 0 24px rgb(255 107 94 / 55%);
@@ -500,7 +547,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hud-warning {
+  .hud-warning,
+  .hud-boost.is-ending dd {
     animation: none;
   }
 

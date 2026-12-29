@@ -1,8 +1,9 @@
-import { ARMOUR_MAX_HP, PLAYER_AIRFRAME, SHIELD_POINTS, ticks } from '../sim/config';
+import { BOOST_KINDS } from '../sim/boosts';
+import { ARMOUR_MAX_HP, BOOST_TICKS, PLAYER_AIRFRAME, SHIELD_POINTS, ticks } from '../sim/config';
 import { gLoad } from '../sim/flight';
 import type { PickupKind, SimEvent, World } from '../sim/types';
 import { requireElement, textSlot } from './dom';
-import { compassHeading } from './format';
+import { compassHeading, secondsLeft } from './format';
 
 /** The stall warning shows when speed is within this margin of stall speed (u/s). */
 const STALL_WARNING_MARGIN = 12;
@@ -12,6 +13,8 @@ const BANNER_TICKS = ticks(2.2);
 const NOTICE_TICKS = ticks(1.8);
 /** The hull readout turns red at or below this many points. */
 const LOW_HULL = 1;
+/** A boost's readout blinks once it has this little left, in simulation ticks. */
+const BOOST_ENDING_TICKS = ticks(3);
 
 export interface Hud {
   /** Shows the current flight data. Cheap to call every frame. */
@@ -84,6 +87,15 @@ export function createHud(doc: Document): Hud {
     SHIELD_POINTS,
   );
 
+  // One row for each boost, shown only while the jet has it.
+  const boosts = BOOST_KINDS.map((kind) => ({
+    kind,
+    row: requireElement(doc, `hud-${kind}-row`, HTMLElement),
+    seconds: textSlot(requireElement(doc, `hud-${kind}`, HTMLElement)),
+    bar: requireElement(doc, `hud-${kind}-bar`, HTMLElement),
+    shownPercent: -1,
+  }));
+
   let barPercent = -1;
   let shownHull = -1;
   let shownMaxHull = -1;
@@ -131,6 +143,21 @@ export function createHud(doc: Document): Hud {
         shieldPips.forEach((pip, index) => {
           pip.classList.toggle('pip-on', index < player.shield);
         });
+      }
+      for (const boost of boosts) {
+        const left = player.boosts[boost.kind];
+        const running = left > 0;
+        if (boost.row.hidden === running) {
+          boost.row.hidden = !running;
+        }
+        if (!running) continue;
+        boost.seconds.set(secondsLeft(left));
+        const percent = Math.round((left / BOOST_TICKS[boost.kind]) * 100);
+        if (percent !== boost.shownPercent) {
+          boost.bar.style.width = `${percent}%`;
+          boost.shownPercent = percent;
+        }
+        boost.row.classList.toggle('is-ending', left <= BOOST_ENDING_TICKS);
       }
 
       if (!banner.hidden && world.tick >= bannerUntil) {

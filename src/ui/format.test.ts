@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compassHeading } from './format';
+import { TICK_RATE } from '../sim/config';
+import { compassHeading, secondsLeft } from './format';
 
 describe('compassHeading', () => {
   it('maps the four compass points', () => {
@@ -27,5 +28,20 @@ describe('compassHeading', () => {
       expect(text).toMatch(/^\d{3}$/);
       expect(Number(text)).toBeLessThan(360);
     }
+  });
+});
+
+describe('secondsLeft', () => {
+  it('counts whole seconds, rounded up', () => {
+    expect(secondsLeft(12 * TICK_RATE)).toBe('12');
+    expect(secondsLeft(11 * TICK_RATE + 1)).toBe('12');
+    expect(secondsLeft(11 * TICK_RATE)).toBe('11');
+    expect(secondsLeft(TICK_RATE)).toBe('1');
+  });
+
+  it('reads 1 down to the last tick, and 0 only when nothing is left', () => {
+    expect(secondsLeft(1)).toBe('1');
+    expect(secondsLeft(0)).toBe('0');
+    expect(secondsLeft(-5)).toBe('0');
   });
 });

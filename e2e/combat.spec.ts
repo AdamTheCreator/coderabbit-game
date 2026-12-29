@@ -4,11 +4,18 @@ import { snapshot, watchForProblems } from './support';
 
 /*
  * Combat, end to end: bandits arrive, shots land, the score is kept, pickups
- * are collected, a flight ends, and the same seed replays the same flight.
+ * are collected, boosts run their time, a flight ends, and the same seed
+ * replays the same flight.
  *
  * These fast-forward the simulation (`timescale`) and use fixed seeds, so
  * each takes a few seconds and plays out the same way every time.
  */
+
+/** Simulation ticks in a second. */
+const TICKS_PER_SECOND = 60;
+/** How long a boost lasts, in ticks. */
+const BOOST_TICKS = 12 * TICKS_PER_SECOND;
+const BOOSTS = ['twin', 'agility'] as const;
 
 /** Text of the HUD and the world it describes, read in one go so the game cannot move on between. */
 function hudAndWorld(page: Page) {
@@ -19,6 +26,16 @@ function hudAndWorld(page: Page) {
       document.querySelector(`[data-testid="${testId}"]`)?.textContent ?? '';
     const count = (selector: string): number => document.querySelectorAll(selector).length;
     const notice = document.querySelector<HTMLElement>('[data-testid="hud-notice"]');
+    /** One boost's row: whether it is showing, the seconds it says are left, and how full its bar is. */
+    const boost = (kind: string) => {
+      const row = document.querySelector<HTMLElement>(`[data-testid="hud-${kind}-row"]`);
+      const bar = row?.querySelector<HTMLElement>('.bar-fill');
+      return {
+        showing: row ? !row.hidden : false,
+        seconds: text(`hud-${kind}`),
+        bar: bar?.style.width ?? '',
+      };
+    };
     return {
       world: api.state(),
       score: text('hud-score'),
@@ -31,8 +48,43 @@ function hudAndWorld(page: Page) {
       shieldPipsLit: count('#hud-shield-pips .pip-on'),
       /** The word for a pickup just collected, or '' when none is showing. */
       notice: notice && !notice.hidden ? (notice.textContent ?? '') : '',
+      boosts: { twin: boost('twin'), agility: boost('agility') },
     };
   });
+}
+
+type Reading = Awaited<ReturnType<typeof hudAndWorld>>;
+
+/** Looks at the game often until `wanted` is true of what it sees, and returns that look. */
+async function lookUntil(
+  page: Page,
+  wanted: (reading: Reading) => boolean,
+  timeout: number,
+): Promise<Reading> {
+  let latest: Reading | undefined;
+  await expect
+    .poll(
+      async () => {
+        latest = await hudAndWorld(page);
+        return wanted(latest);
+      },
+      { intervals: [100], timeout },
+    )
+    .toBe(true);
+  if (!latest) throw new Error('the game was never looked at');
+  return latest;
+}
+
+/** Checks that the HUD's boost rows say what the simulation says about the jet's boosts. */
+function expectBoostRowsToMatch(reading: Reading): void {
+  for (const kind of BOOSTS) {
+    const left = reading.world.player.boosts[kind];
+    const row = reading.boosts[kind];
+    expect(row.showing, `${kind} row showing`).toBe(left > 0);
+    if (left === 0) continue;
+    expect(row.seconds, `${kind} seconds`).toBe(String(Math.ceil(left / TICKS_PER_SECOND)));
+    expect(row.bar, `${kind} bar`).toBe(`${Math.round((left / BOOST_TICKS) * 100)}%`);
+  }
 }
 
 /** What the "shot down" screen says. */
@@ -75,7 +127,7 @@ test('the jet collects what a downed bandit leaves behind, and the HUD shows it'
   // The word for it is only up for a moment, so look often.
   await expect
     .poll(async () => (await hudAndWorld(page)).notice, { intervals: [100], timeout: 20_000 })
-    .toMatch(/^(REPAIR|ARMOUR \+1|SHIELD)$/);
+    .toMatch(/^(REPAIR|ARMOUR \+1|SHIELD|TWIN CANNON|AGILITY)$/);
 
   const reading = await hudAndWorld(page);
   const { player } = reading.world;
@@ -88,6 +140,55 @@ test('the jet collects what a downed bandit leaves behind, and the HUD shows it'
   expect(reading.hullPipsLit).toBe(player.hp);
   expect(reading.shield).toBe(String(player.shield));
   expect(reading.shieldPipsLit).toBe(player.shield);
+  expectBoostRowsToMatch(reading);
+
+  expect(problems).toEqual([]);
+});
+
+test('a boost shows on the HUD while it runs, counts down, and goes when it is spent', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page);
+  // On this seed the pilot collects a twin cannon and then agility in the first ten seconds,
+  // and nothing more for the rest of the first minute.
+  await page.goto('/?seed=74&autopilot=1&timescale=3');
+
+  const none = await hudAndWorld(page);
+  expect(none.world.player.boosts).toEqual({ twin: 0, agility: 0 });
+  expectBoostRowsToMatch(none);
+
+  // The twin cannon comes first. The word for it is only up for a moment.
+  const twin = await lookUntil(page, ({ notice }) => notice === 'TWIN CANNON', 15_000);
+  expect(twin.world.player.boosts.twin).toBeGreaterThan(0);
+  expect(twin.world.player.boosts.agility).toBe(0);
+  expectBoostRowsToMatch(twin);
+
+  // Agility follows while the twin cannon is still running.
+  const both = await lookUntil(page, ({ notice }) => notice === 'AGILITY', 15_000);
+  expect(both.world.player.boosts.twin).toBeGreaterThan(0);
+  expect(both.world.player.boosts.agility).toBeGreaterThan(0);
+  expectBoostRowsToMatch(both);
+  // The twin cannon was collected first, so it has less time left.
+  expect(Number(both.boosts.twin.seconds)).toBeLessThan(Number(both.boosts.agility.seconds));
+
+  // A little later both have run down, on the HUD as in the simulation.
+  const later = await lookUntil(
+    page,
+    ({ world }) =>
+      world.player.boosts.twin > 0 &&
+      world.player.boosts.twin < both.world.player.boosts.twin - TICKS_PER_SECOND,
+    15_000,
+  );
+  expectBoostRowsToMatch(later);
+  expect(Number(later.boosts.twin.seconds)).toBeLessThan(Number(both.boosts.twin.seconds));
+
+  const spent = await lookUntil(
+    page,
+    ({ world }) => world.player.boosts.twin === 0 && world.player.boosts.agility === 0,
+    15_000,
+  );
+  expect(spent.world.player.hp).toBeGreaterThan(0);
+  expectBoostRowsToMatch(spent);
 
   expect(problems).toEqual([]);
 });
@@ -137,7 +238,7 @@ test('being shot down ends the flight, and the same seed replays it exactly', as
 test('the demo starts again after the demo pilot is shot down', async ({ page }) => {
   const problems = watchForProblems(page);
   // A seed on which the demo pilot does not last long, pickups and all.
-  await page.goto('/?seed=37&timescale=16');
+  await page.goto('/?seed=1&timescale=16');
 
   // Checked on every frame, because the wreck is only on screen for a moment at this speed.
   // The tick is read in the same look at the page that sees the wreck: a second look could

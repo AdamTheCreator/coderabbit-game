@@ -30,8 +30,8 @@ const SIZES = [
 
 /**
  * Where each part of the HUD is when it has the most to fit in at once: a
- * long wave announcement, the stall warning, the word for a pickup, and every
- * hull pip that armour can add.
+ * long wave announcement, the stall warning, the word for a pickup, every
+ * hull pip that armour can add, and both boosts running.
  *
  * They are switched on by hand, measured in the same call (before the game's
  * next frame takes them down again) and then put back. What is being tested
@@ -48,6 +48,7 @@ function hudBoxes(page: Page): Promise<Box[]> {
     const warning = part('hud-warning');
     const notice = part('hud-notice');
     const pips = [...part('hud-combat').querySelectorAll<HTMLElement>('.pip')];
+    const boosts = [part('hud-twin-row'), part('hud-agility-row')];
     const before = {
       words: banner.textContent,
       bannerHidden: banner.hidden,
@@ -55,6 +56,7 @@ function hudBoxes(page: Page): Promise<Box[]> {
       notice: notice.textContent,
       noticeHidden: notice.hidden,
       pipsHidden: pips.map((pip) => pip.hidden),
+      boostsHidden: boosts.map((row) => row.hidden),
     };
     banner.textContent = 'WAVE 12 CLEARED';
     banner.hidden = false;
@@ -65,6 +67,7 @@ function hudBoxes(page: Page): Promise<Box[]> {
     banner.style.animation = 'none';
     notice.style.animation = 'none';
     for (const pip of pips) pip.hidden = false;
+    for (const row of boosts) row.hidden = false;
 
     const names = [
       'hud-flight',
@@ -88,6 +91,9 @@ function hudBoxes(page: Page): Promise<Box[]> {
     notice.style.animation = '';
     pips.forEach((pip, index) => {
       pip.hidden = before.pipsHidden[index] ?? false;
+    });
+    boosts.forEach((row, index) => {
+      row.hidden = before.boostsHidden[index] ?? true;
     });
     return boxes;
   });
