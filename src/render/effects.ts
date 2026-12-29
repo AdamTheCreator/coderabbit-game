@@ -2,11 +2,12 @@ import { DT } from '../sim/config';
 import { TAU } from '../sim/math';
 import type { SimEvent } from '../sim/types';
 import { hash2 } from './hash';
+import { MISSILE_SMOKE } from './missiles';
 import { PICKUP_COLOR } from './pickups';
 
 /*
  * Short-lived visual effects: muzzle flashes, hit sparks, explosions, smoke,
- * and the burst when a pickup is collected.
+ * the burst when a pickup is collected, and the puff where a missile lit or burnt out.
  *
  * An effect records what happened, where, and on which tick. Each frame, every
  * particle's position is worked out from the effect's age. So there is no
@@ -16,7 +17,7 @@ import { PICKUP_COLOR } from './pickups';
  */
 
 interface Effect {
-  kind: 'muzzle' | 'sparks' | 'blast' | 'collect';
+  kind: 'muzzle' | 'sparks' | 'blast' | 'collect' | 'puff';
   x: number;
   y: number;
   heading: number;
@@ -44,6 +45,7 @@ const IMPACT_TICKS = 24;
 /** How long the shield glows after it takes a hit, in ticks. */
 const SHIELD_FLASH_TICKS = 18;
 const COLLECT_TICKS = 28;
+const PUFF_TICKS = 36;
 /** Safety limit. Old effects are dropped first. */
 const MAX_EFFECTS = 240;
 
@@ -233,6 +235,30 @@ function drawCollect(ctx: CanvasRenderingContext2D, effect: Effect, age: number)
   }
 }
 
+/**
+ * A little pale smoke that hangs and thins: where a missile's motor lit, and
+ * where one burnt out and fell away.
+ */
+function drawPuff(ctx: CanvasRenderingContext2D, effect: Effect, age: number): void {
+  const t = age / PUFF_TICKS;
+  ctx.fillStyle = effect.color;
+  ctx.globalAlpha = 0.4 * (1 - t);
+  for (let i = 0; i < 4; i++) {
+    const angle = hash2(effect.salt, i, 16) * TAU;
+    const offset = (3 + 9 * hash2(effect.salt, i, 17)) * (0.4 + t) * effect.scale;
+    const radius = (4 + 5 * hash2(effect.salt, i, 18)) * (0.6 + 1.2 * t) * effect.scale;
+    ctx.beginPath();
+    ctx.arc(
+      effect.x + Math.cos(angle) * offset,
+      effect.y + Math.sin(angle) * offset,
+      radius,
+      0,
+      TAU,
+    );
+    ctx.fill();
+  }
+}
+
 export function createEffects(): Effects {
   let effects: Effect[] = [];
   let nextSalt = 1;
@@ -287,6 +313,10 @@ export function createEffects(): Effects {
         } else if (event.type === 'pickup-taken') {
           const color = PICKUP_COLOR[event.kind];
           start('collect', COLLECT_TICKS, tick, event.x, event.y, 0, 1, color);
+        } else if (event.type === 'missile-launched') {
+          start('puff', PUFF_TICKS, tick, event.x, event.y, 0, 0.7, MISSILE_SMOKE.color);
+        } else if (event.type === 'missile-spent') {
+          start('puff', PUFF_TICKS, tick, event.x, event.y, 0, 1, MISSILE_SMOKE.color);
         }
       }
 
@@ -301,6 +331,7 @@ export function createEffects(): Effects {
     drawBelow(ctx, now) {
       forEachLive(now, (effect, age) => {
         if (effect.kind === 'blast') drawBlastSmoke(ctx, effect, age);
+        else if (effect.kind === 'puff') drawPuff(ctx, effect, age);
       });
       ctx.globalAlpha = 1;
     },
@@ -310,7 +341,7 @@ export function createEffects(): Effects {
         if (effect.kind === 'muzzle') drawMuzzle(ctx, effect, age);
         else if (effect.kind === 'sparks') drawSparks(ctx, effect, age);
         else if (effect.kind === 'collect') drawCollect(ctx, effect, age);
-        else drawBlastFire(ctx, effect, age);
+        else if (effect.kind === 'blast') drawBlastFire(ctx, effect, age);
       });
       ctx.globalAlpha = 1;
     },

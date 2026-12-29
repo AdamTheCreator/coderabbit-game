@@ -1,5 +1,6 @@
 import { playerAirframe } from '../sim/boosts';
 import { BANDIT_AIRFRAME, DT, PLAYER_AIRFRAME } from '../sim/config';
+import { isChased } from '../sim/missiles';
 import type { Aircraft, Airframe, PickupKind, SimEvent, World } from '../sim/types';
 import type { Pose } from './aircraft';
 import {
@@ -16,10 +17,11 @@ import { createEffects } from './effects';
 import { hash2 } from './hash';
 import type { MarkerStyle } from './markers';
 import { drawEdgeMarkers } from './markers';
+import { MISSILE_SMOKE, drawLocks, drawMissiles, missileNozzle } from './missiles';
 import { PICKUP_COLOR, drawBoosts, drawPickups, drawShield } from './pickups';
 import { drawTracers } from './tracers';
 import type { AircraftTrails, Emitter } from './trails';
-import { createAircraftTrails } from './trails';
+import { createAircraftTrails, createTrail, createTrailSet } from './trails';
 import type { View } from './view';
 import { MAX_PIXEL_RATIO, VIEW_SPAN, useLayer, useScreen } from './view';
 
@@ -31,7 +33,7 @@ const LOOK_SMOOTHING = 3;
 const VAPOUR_G_SHARE = 0.6;
 /** How far a hit knocks the camera, in world units. */
 const SHAKE_REACH = 9;
-/** How long the trail of a destroyed bandit is kept so it can fade out, in ticks. */
+/** How long the trail of a bandit or a missile that has gone is kept so it can fade out, in ticks. */
 const TRAIL_LINGER_TICKS = 60;
 
 /** A pickup that is off screen is marked with a diamond in its own colour. */
@@ -116,8 +118,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
   let damageTint = createDamageTint(ctx, view);
   const effects = createEffects();
   const playerTrails = createAircraftTrails();
-  /** Trails by bandit id, with the last tick each bandit was seen on. */
-  const banditTrails = new Map<number, { trails: AircraftTrails; seenTick: number }>();
+  const banditTrails = createTrailSet(createAircraftTrails, TRAIL_LINGER_TICKS);
+  const missileSmoke = createTrailSet(() => createTrail(MISSILE_SMOKE), TRAIL_LINGER_TICKS);
   let lookX = 0;
   let lookY = 0;
 
@@ -186,23 +188,20 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
       }
       effects.drawBelow(ctx, now);
 
-      // Trails. A destroyed aircraft lays no more trail; what is left fades out.
+      // Trails. A destroyed aircraft lays no more trail, nor does a missile
+      // that has gone off or burnt out; what is left fades out.
       for (const entry of bandits) {
-        let record = banditTrails.get(entry.bandit.id);
-        if (!record) {
-          record = { trails: createAircraftTrails(), seenTick: tick };
-          banditTrails.set(entry.bandit.id, record);
-        }
-        record.seenTick = tick;
-        layTrails(record.trails, entry.bandit, BANDIT_AIRFRAME, entry.at, entry.live, tick);
+        const trails = banditTrails.of(entry.bandit.id, tick);
+        layTrails(trails, entry.bandit, BANDIT_AIRFRAME, entry.at, entry.live, tick);
       }
-      for (const [id, record] of banditTrails) {
-        if (tick - record.seenTick > TRAIL_LINGER_TICKS || tick < record.seenTick) {
-          banditTrails.delete(id);
-        } else {
-          record.trails.draw(ctx, tick);
-        }
+      banditTrails.draw(ctx, tick);
+      for (const missile of world.missiles) {
+        const nozzle = missileNozzle(missile, lead);
+        missileSmoke
+          .of(missile.id, tick)
+          .update(nozzle.x, nozzle.y, nozzle.liveX, nozzle.liveY, tick, true);
       }
+      missileSmoke.draw(ctx, tick);
       if (alive) {
         // Judged against the plain jet's limit: vapour is a matter of how hard the
         // air is worked, so a jet with the agility boost streams more of it.
@@ -212,6 +211,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
 
       drawPickups(ctx, world.pickups, tick, alpha, calm);
       drawTracers(ctx, world.bullets, lead);
+      // Under the aircraft, so that a missile is seen to leave from beneath the wing.
+      drawMissiles(ctx, world.missiles, lead, seconds);
       for (const entry of bandits) {
         // Offset each engine's flicker so a formation does not pulse as one.
         drawAircraft(ctx, entry.live, BANDIT_STYLE, seconds + entry.bandit.id * 0.37);
@@ -228,6 +229,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
         );
         drawBoosts(ctx, live.x, live.y, player.boosts, alpha, calm ? 0 : seconds);
       }
+      drawLocks(
+        ctx,
+        bandits.filter((entry) => isChased(world, entry.bandit)).map((entry) => entry.live),
+        calm ? 0 : seconds,
+      );
       effects.drawAbove(ctx, now);
 
       drawAbove(ctx, view, seconds, vignette);
@@ -253,6 +259,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer {
     reset() {
       playerTrails.clear();
       banditTrails.clear();
+      missileSmoke.clear();
       effects.clear();
       lookX = 0;
       lookY = 0;

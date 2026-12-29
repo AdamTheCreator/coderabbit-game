@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Trail, TrailStyle } from './trails';
-import { createTrail } from './trails';
+import { createTrail, createTrailSet } from './trails';
 
 const STYLE: TrailStyle = {
   lifeTicks: 40,
@@ -172,5 +172,75 @@ describe('createTrail', () => {
     lay(trail, 1, 5);
     trail.clear();
     expect(drawn(trail, 5)).toEqual([]);
+  });
+});
+
+describe('createTrailSet', () => {
+  /** Stands in for a trail: all it does is note the ticks it was drawn on. */
+  function marker() {
+    const drawnAt: number[] = [];
+    return {
+      drawnAt,
+      draw(_ctx: CanvasRenderingContext2D, tick: number) {
+        drawnAt.push(tick);
+      },
+    };
+  }
+  const LINGER = 10;
+
+  it('gives each id a trail of its own, and the same one every time', () => {
+    const set = createTrailSet(marker, LINGER);
+    const seven = set.of(7, 1);
+    const eight = set.of(8, 1);
+    expect(eight).not.toBe(seven);
+    expect(set.of(7, 2)).toBe(seven);
+    expect(set.of(8, 3)).toBe(eight);
+  });
+
+  it('draws every trail it holds', () => {
+    const { ctx } = recordingCanvas();
+    const set = createTrailSet(marker, LINGER);
+    const trails = [set.of(1, 5), set.of(2, 5), set.of(3, 5)];
+    set.draw(ctx, 5);
+    expect(trails.map((trail) => trail.drawnAt)).toEqual([[5], [5], [5]]);
+  });
+
+  it('keeps a trail for a while after its owner has gone, then forgets it', () => {
+    const { ctx } = recordingCanvas();
+    const set = createTrailSet(marker, LINGER);
+    const gone = set.of(1, 100);
+    const stays = set.of(2, 100);
+    for (let tick = 101; tick <= 100 + LINGER + 5; tick++) {
+      // Only the second is still asked for.
+      set.of(2, tick);
+      set.draw(ctx, tick);
+    }
+
+    // The first was drawn for as long as it lingered and not once more.
+    expect(gone.drawnAt.at(-1)).toBe(100 + LINGER);
+    expect(gone.drawnAt.length).toBe(LINGER);
+    expect(stays.drawnAt.at(-1)).toBe(100 + LINGER + 5);
+    // The id starts afresh if it comes back.
+    expect(set.of(1, 200)).not.toBe(gone);
+    expect(set.of(2, 200)).toBe(stays);
+  });
+
+  it('forgets a trail last seen later than now, as all are when a new flight begins', () => {
+    const { ctx } = recordingCanvas();
+    const set = createTrailSet(marker, LINGER);
+    const old = set.of(1, 500);
+    set.draw(ctx, 3);
+    expect(old.drawnAt).toEqual([]);
+    expect(set.of(1, 3)).not.toBe(old);
+  });
+
+  it('holds nothing after it is cleared', () => {
+    const { ctx } = recordingCanvas();
+    const set = createTrailSet(marker, LINGER);
+    const trail = set.of(1, 5);
+    set.clear();
+    set.draw(ctx, 5);
+    expect(trail.drawnAt).toEqual([]);
+    expect(set.of(1, 5)).not.toBe(trail);
   });
 });

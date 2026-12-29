@@ -125,7 +125,57 @@ export function createTrail(style: TrailStyle): Trail {
   }
 }
 
-/** A point on an aircraft: where it is at the current tick, and where it is drawn this frame. */
+/** Anything that draws itself the way a trail does. */
+interface Fading {
+  draw(ctx: CanvasRenderingContext2D, tick: number): void;
+}
+
+/**
+ * The trails of things that come and go, such as bandits and missiles, by
+ * their ids. A trail is kept for a while after the thing that left it has
+ * gone, so that it can fade out.
+ */
+export interface TrailSet<T extends Fading> {
+  /** The trail of the thing with this id: a new one the first time it is asked for. */
+  of(id: number, tick: number): T;
+  /** Draws every trail, and forgets those whose owner has been gone long enough. */
+  draw(ctx: CanvasRenderingContext2D, tick: number): void;
+  clear(): void;
+}
+
+/**
+ * @param make makes the trail for a newcomer
+ * @param lingerTicks how long a trail is kept after its owner was last asked for
+ */
+export function createTrailSet<T extends Fading>(make: () => T, lingerTicks: number): TrailSet<T> {
+  const records = new Map<number, { trail: T; seenTick: number }>();
+  return {
+    of(id, tick) {
+      let record = records.get(id);
+      if (!record) {
+        record = { trail: make(), seenTick: tick };
+        records.set(id, record);
+      }
+      record.seenTick = tick;
+      return record.trail;
+    },
+    draw(ctx, tick) {
+      for (const [id, record] of records) {
+        // Last seen too long ago, or later than now: that one is from a world that has ended.
+        if (tick - record.seenTick > lingerTicks || tick < record.seenTick) {
+          records.delete(id);
+        } else {
+          record.trail.draw(ctx, tick);
+        }
+      }
+    },
+    clear() {
+      records.clear();
+    },
+  };
+}
+
+/** A point on something that flies: where it is at the current tick, and where it is drawn this frame. */
 export interface Emitter {
   x: number;
   y: number;
