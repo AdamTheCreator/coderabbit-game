@@ -2,6 +2,7 @@ import { playerAirframe } from './boosts';
 import { CRUISE_THROTTLE, DT, PICKUP_REACH, PLAYER_GUN, gunRange } from './config';
 import { passing, turnRateLimit } from './flight';
 import { angleDiff, clamp, sideOf } from './math';
+import { chooseTarget, isChased } from './missiles';
 import { isUseful } from './pickups';
 import type { Bandit, Controls, Pickup, PlayerJet, World } from './types';
 
@@ -15,7 +16,7 @@ const AVOID_GAP = 70;
 const AVOID_SECONDS = 0.5;
 /**
  * With bandits about, the pilot leaves the fight for a pickup only if the
- * pickup is this much nearer than the nearest bandit, as a share of the
+ * pickup is this much nearer than the bandit it is after, as a share of the
  * bandit's distance.
  */
 const PICKUP_DETOUR = 0.5;
@@ -23,13 +24,17 @@ const PICKUP_DETOUR = 0.5;
 const TURN_ROOM = 300;
 /** How much wider than its tightest turn the pilot takes its own turning circle to be. */
 const TURN_MARGIN = 1.2;
+/** The pilot sends a missile after a bandit that comes closer than this (u)... */
+const LAUNCH_RANGE = 800;
+/** ...but only with this many bandits in the sky. Fewer, and the cannon will do. */
+const LAUNCH_BANDITS = 2;
 
-function nearestBandit(world: World): Bandit | undefined {
+/** The one of `bandits` that is nearest the jet. */
+function nearestOf(world: World, bandits: readonly Bandit[]): Bandit | undefined {
   const { player } = world;
   let nearest: Bandit | undefined;
   let nearestDistance = Number.POSITIVE_INFINITY;
-  for (const bandit of world.bandits) {
-    if (bandit.hp <= 0) continue;
+  for (const bandit of bandits) {
     const distance = Math.hypot(bandit.x - player.x, bandit.y - player.y);
     if (distance < nearestDistance) {
       nearest = bandit;
@@ -37,6 +42,17 @@ function nearestBandit(world: World): Bandit | undefined {
     }
   }
   return nearest;
+}
+
+/**
+ * The bandit the pilot goes after with the cannon: the nearest one that no
+ * missile is chasing. A bandit with a missile after it is left to the missile,
+ * unless every bandit has one.
+ */
+function cannonTarget(world: World): Bandit | undefined {
+  const live = world.bandits.filter((bandit) => bandit.hp > 0);
+  const free = live.filter((bandit) => !isChased(world, bandit));
+  return nearestOf(world, free.length > 0 ? free : live);
 }
 
 /**
@@ -107,20 +123,23 @@ function flyTo(player: PlayerJet, pickup: Pickup): Controls {
 }
 
 /**
- * A stand-in pilot. It reads the world and returns the controls a player
- * would give, so it works anywhere a human does: behind the title screen and
- * in automated tests (`?autopilot=1`).
- *
- * It is a pure function of the world: it changes nothing and draws no random
- * numbers. It flies a simple pursuit: turn to lead the nearest bandit, fire
- * when lined up, and swerve only to avoid a collision. It collects a pickup
- * the jet has a use for when the sky is clear, or when the pickup is much
- * nearer than any bandit. It makes no attempt to dodge gunfire, so it is a
- * fair but beatable pilot.
+ * True if the pilot would send a missile now: the jet carries one, it is
+ * outnumbered, and the bandit the missile would go for is close and has no
+ * missile after it already.
  */
-export function autopilot(world: World): Controls {
+function wantsToLaunch(world: World): boolean {
   const { player } = world;
-  const target = nearestBandit(world);
+  if (player.missiles <= 0) return false;
+  if (world.bandits.filter((bandit) => bandit.hp > 0).length < LAUNCH_BANDITS) return false;
+  const target = chooseTarget(world, player.x, player.y, player.heading);
+  if (!target || isChased(world, target)) return false;
+  return Math.hypot(target.x - player.x, target.y - player.y) < LAUNCH_RANGE;
+}
+
+/** The stick, the throttle and the trigger: everything but the missile button. */
+function flyAndShoot(world: World): Controls {
+  const { player } = world;
+  const target = cannonTarget(world);
   const pickup = nearestPickup(world);
 
   if (!target) {
@@ -151,4 +170,24 @@ export function autopilot(world: World): Controls {
     throttle: throttleFor(player, error),
     fire: Math.abs(error) < FIRE_CONE && distance < gunRange(PLAYER_GUN),
   };
+}
+
+/**
+ * A stand-in pilot. It reads the world and returns the controls a player
+ * would give, so it works anywhere a human does: behind the title screen and
+ * in automated tests (`?autopilot=1`).
+ *
+ * It is a pure function of the world: it changes nothing and draws no random
+ * numbers. It flies a simple pursuit: turn to lead the nearest bandit, fire
+ * when lined up, and swerve only to avoid a collision. When it is outnumbered
+ * it sends a missile after a bandit that comes close, one missile to a
+ * bandit, and turns the cannon on another. It collects a pickup the jet has a
+ * use for when the sky is clear, or when the pickup is much nearer than the
+ * bandit it is after. It makes no attempt to dodge gunfire, so it is a fair
+ * but beatable pilot.
+ */
+export function autopilot(world: World): Controls {
+  // The button works as it goes down, so the pilot lets go of it between missiles.
+  const launch = wantsToLaunch(world) && !world.player.launchHeld;
+  return { ...flyAndShoot(world), launch };
 }

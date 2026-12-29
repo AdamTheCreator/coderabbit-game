@@ -3,7 +3,7 @@ import { autopilot } from './autopilot';
 import { BOOST_KINDS } from './boosts';
 import { BOOST_TICKS, CRUISE_THROTTLE, PLAYER_AIRFRAME, PLAYER_MAX_HP, ticks } from './config';
 import { createRng, nextRange } from './rng';
-import { emptySky, makeBandit, makePickup } from './testing';
+import { emptySky, makeBandit, makeMissile, makePickup } from './testing';
 import type { World } from './types';
 import { cloneWorld, createWorld, isOver, step } from './world';
 
@@ -24,7 +24,9 @@ function damagedInEmptySky(): World {
 }
 
 /** What the pilot does with nothing to chase and nothing to collect, at the start of a flight. */
-const IDLING = { turn: 0, throttle: CRUISE_THROTTLE, fire: false };
+const IDLING = { turn: 0, throttle: CRUISE_THROTTLE, fire: false, launch: false };
+/** Breaking hard left, away from a collision. */
+const BREAK_LEFT = { turn: -1, throttle: 1, fire: false, launch: false };
 
 describe('autopilot', () => {
   it('only ever gives controls a pilot could give', () => {
@@ -36,6 +38,7 @@ describe('autopilot', () => {
         expect(controls.throttle).toBeGreaterThanOrEqual(0);
         expect(controls.throttle).toBeLessThanOrEqual(1);
         expect(typeof controls.fire).toBe('boolean');
+        expect(typeof controls.launch).toBe('boolean');
         step(world, controls);
       }
       expect(world.player.speed).toBeGreaterThanOrEqual(PLAYER_AIRFRAME.stallSpeed);
@@ -94,10 +97,10 @@ describe('autopilot', () => {
     const bandit = makeBandit({ x: 120, y: 15, heading: Math.PI });
     world.bandits.push(bandit);
     // The bandit is close, dead ahead and slightly right: break left, hold fire.
-    expect(autopilot(world)).toEqual({ turn: -1, throttle: 1, fire: false });
+    expect(autopilot(world)).toEqual(BREAK_LEFT);
 
     bandit.y = -15;
-    expect(autopilot(world)).toEqual({ turn: 1, throttle: 1, fire: false });
+    expect(autopilot(world)).toEqual({ ...BREAK_LEFT, turn: 1 });
   });
 
   it('dodges away from where the bandit will be, not from where it is now', () => {
@@ -107,7 +110,7 @@ describe('autopilot', () => {
     world.bandits.push(bandit);
 
     // Turning right, away from where the bandit is, would meet it.
-    expect(autopilot(world)).toEqual({ turn: -1, throttle: 1, fire: false });
+    expect(autopilot(world)).toEqual(BREAK_LEFT);
   });
 
   it('keeps chasing a bandit that will pass well clear', () => {
@@ -216,7 +219,92 @@ describe('autopilot', () => {
     const world = damagedInEmptySky();
     world.bandits.push(makeBandit({ x: 120, y: 15, heading: Math.PI }));
     world.pickups.push(makePickup({ x: 40, y: 30 }));
-    expect(autopilot(world)).toEqual({ turn: -1, throttle: 1, fire: false });
+    expect(autopilot(world)).toEqual(BREAK_LEFT);
+  });
+
+  it('sends a missile after a bandit that comes close, once it is outnumbered', () => {
+    const world = emptySky();
+    world.bandits.push(makeBandit({ id: 50, x: 500, y: 0 }));
+    // One bandit: the cannon will do.
+    expect(autopilot(world).launch).toBe(false);
+
+    const second = makeBandit({ id: 51, x: 0, y: 600 });
+    world.bandits.push(second);
+    expect(autopilot(world).launch).toBe(true);
+
+    // A wreck that has not been cleared away yet does not make it two.
+    second.hp = 0;
+    expect(autopilot(world).launch).toBe(false);
+  });
+
+  it('keeps its missiles while the bandits are still far off', () => {
+    const world = emptySky();
+    const ahead = makeBandit({ id: 50, x: 900, y: 0 });
+    world.bandits.push(ahead, makeBandit({ id: 51, x: 0, y: 1000 }));
+    expect(autopilot(world).launch).toBe(false);
+
+    // The one a missile would go for comes into range.
+    ahead.x = 700;
+    expect(autopilot(world).launch).toBe(true);
+  });
+
+  it('has nothing to send when the rails are empty', () => {
+    const world = emptySky();
+    world.player.missiles = 0;
+    world.bandits.push(makeBandit({ id: 50, x: 500, y: 0 }), makeBandit({ id: 51, x: 0, y: 600 }));
+    expect(autopilot(world).launch).toBe(false);
+  });
+
+  it('sends one missile to a bandit', () => {
+    const world = emptySky();
+    world.bandits.push(makeBandit({ id: 50, x: 500, y: 0 }), makeBandit({ id: 51, x: 0, y: 600 }));
+    world.missiles.push(makeMissile({ id: 200, targetId: 50 }));
+    // The other bandit has none after it yet.
+    expect(autopilot(world).launch).toBe(true);
+
+    world.missiles.push(makeMissile({ id: 201, targetId: 51 }));
+    expect(autopilot(world).launch).toBe(false);
+  });
+
+  it('presses the button once for each missile, and every press sends one', () => {
+    let presses = 0;
+    let launched = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const world = createWorld(seed);
+      let held = false;
+      for (let tick = 0; tick < ticks(90) && !isOver(world); tick++) {
+        const controls = autopilot(world);
+        const down = controls.launch === true;
+        // Never down two ticks running: the launcher would take that for one long press.
+        expect(held && down, `seed ${seed}, tick ${tick}`).toBe(false);
+        held = down;
+        if (down) presses += 1;
+        const events = step(world, controls);
+        launched += events.filter((event) => event.type === 'missile-launched').length;
+      }
+    }
+    expect(launched).toBeGreaterThan(6);
+    expect(presses).toBe(launched);
+  });
+
+  it('turns the cannon on a bandit that no missile is chasing', () => {
+    const world = emptySky();
+    world.player.missiles = 0;
+    const { speed } = world.player;
+    // Both fly the jet's way at its speed. The nearer is off to the left, the other to the right.
+    world.bandits.push(
+      makeBandit({ id: 50, x: 300, y: -200, speed }),
+      makeBandit({ id: 51, x: 300, y: 500, speed }),
+    );
+    expect(autopilot(world).turn).toBeLessThan(0);
+
+    // A missile is on its way to the nearer one, so the pilot leaves that one to it.
+    world.missiles.push(makeMissile({ id: 200, targetId: 50 }));
+    expect(autopilot(world).turn).toBeGreaterThan(0);
+
+    // With a missile after each of them, it is back to the nearer.
+    world.missiles.push(makeMissile({ id: 201, targetId: 51 }));
+    expect(autopilot(world).turn).toBeLessThan(0);
   });
 
   it('wins some fights: it shoots bandits down on nearly every seed', () => {
