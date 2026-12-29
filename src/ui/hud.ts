@@ -1,6 +1,6 @@
-import { PLAYER_AIRFRAME, PLAYER_MAX_HP, ticks } from '../sim/config';
+import { ARMOUR_MAX_HP, PLAYER_AIRFRAME, SHIELD_POINTS, ticks } from '../sim/config';
 import { gLoad } from '../sim/flight';
-import type { SimEvent, World } from '../sim/types';
+import type { PickupKind, SimEvent, World } from '../sim/types';
 import { requireElement, textSlot } from './dom';
 import { compassHeading } from './format';
 
@@ -8,6 +8,8 @@ import { compassHeading } from './format';
 const STALL_WARNING_MARGIN = 12;
 /** How long a wave announcement stays up, in simulation ticks. */
 const BANNER_TICKS = ticks(2.2);
+/** How long the word for a collected pickup stays up, in simulation ticks. */
+const NOTICE_TICKS = ticks(1.8);
 /** The hull readout turns red at or below this many points. */
 const LOW_HULL = 1;
 
@@ -31,6 +33,25 @@ export function announcement(event: SimEvent): string | null {
   return null;
 }
 
+/** The word shown when the jet collects a pickup of each kind. */
+export const PICKUP_WORDS: Readonly<Record<PickupKind, string>> = {
+  repair: 'REPAIR',
+  armour: 'ARMOUR +1',
+  shield: 'SHIELD',
+};
+
+/** Adds `count` empty pips to a row and returns them. */
+function addPips(doc: Document, row: HTMLElement, count: number): HTMLElement[] {
+  const pips: HTMLElement[] = [];
+  for (let i = 0; i < count; i++) {
+    const pip = doc.createElement('span');
+    pip.className = 'pip';
+    row.append(pip);
+    pips.push(pip);
+  }
+  return pips;
+}
+
 /**
  * The flight instruments. They are ordinary page elements rather than canvas
  * drawing, so people, screen readers and automated tests can all read them.
@@ -47,21 +68,26 @@ export function createHud(doc: Document): Hud {
   const wave = textSlot(requireElement(doc, 'hud-wave', HTMLElement));
   const bandits = textSlot(requireElement(doc, 'hud-bandits', HTMLElement));
   const hull = requireElement(doc, 'hud-hull', HTMLElement);
+  const shield = requireElement(doc, 'hud-shield', HTMLElement);
   const banner = requireElement(doc, 'hud-banner', HTMLElement);
+  const notice = requireElement(doc, 'hud-notice', HTMLElement);
 
-  // One pip per hull point, so the page never disagrees with the simulation's numbers.
-  const pipRow = requireElement(doc, 'hud-hull-pips', HTMLElement);
-  const pips: HTMLElement[] = [];
-  for (let i = 0; i < PLAYER_MAX_HP; i++) {
-    const pip = doc.createElement('span');
-    pip.className = 'pip';
-    pipRow.append(pip);
-    pips.push(pip);
-  }
+  // One pip per point, counted from the simulation's own limits, so the page
+  // never disagrees with its numbers. Hull pips the jet has no armour for yet
+  // stay hidden.
+  const hullPips = addPips(doc, requireElement(doc, 'hud-hull-pips', HTMLElement), ARMOUR_MAX_HP);
+  const shieldPips = addPips(
+    doc,
+    requireElement(doc, 'hud-shield-pips', HTMLElement),
+    SHIELD_POINTS,
+  );
 
   let barPercent = -1;
   let shownHull = -1;
+  let shownMaxHull = -1;
+  let shownShield = -1;
   let bannerUntil = 0;
+  let noticeUntil = 0;
 
   return {
     update(world) {
@@ -86,22 +112,42 @@ export function createHud(doc: Document): Hud {
       score.set(String(world.score));
       wave.set(String(world.wave));
       bandits.set(String(world.bandits.length));
-      if (player.hp !== shownHull) {
+      if (player.hp !== shownHull || player.maxHp !== shownMaxHull) {
         shownHull = player.hp;
+        shownMaxHull = player.maxHp;
         hull.textContent = String(player.hp);
         hull.classList.toggle('is-low', player.hp <= LOW_HULL);
-        pips.forEach((pip, index) => {
+        hullPips.forEach((pip, index) => {
+          pip.hidden = index >= player.maxHp;
           pip.classList.toggle('pip-on', index < player.hp);
+        });
+      }
+      if (player.shield !== shownShield) {
+        shownShield = player.shield;
+        shield.textContent = String(player.shield);
+        shield.classList.toggle('is-up', player.shield > 0);
+        shieldPips.forEach((pip, index) => {
+          pip.classList.toggle('pip-on', index < player.shield);
         });
       }
 
       if (!banner.hidden && world.tick >= bannerUntil) {
         banner.hidden = true;
       }
+      if (!notice.hidden && world.tick >= noticeUntil) {
+        notice.hidden = true;
+      }
     },
 
     handle(events, tick) {
       for (const event of events) {
+        if (event.type === 'pickup-taken') {
+          notice.textContent = PICKUP_WORDS[event.kind];
+          notice.dataset.kind = event.kind;
+          notice.hidden = false;
+          noticeUntil = tick + NOTICE_TICKS;
+          continue;
+        }
         const words = announcement(event);
         if (words === null) continue;
         banner.textContent = words;
@@ -117,6 +163,8 @@ export function createHud(doc: Document): Hud {
     reset() {
       banner.hidden = true;
       bannerUntil = 0;
+      notice.hidden = true;
+      noticeUntil = 0;
     },
   };
 }

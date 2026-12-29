@@ -3,10 +3,10 @@ import { expect, test } from '@playwright/test';
 import { snapshot, watchForProblems } from './support';
 
 /*
- * Combat, end to end: bandits arrive, shots land, the score is kept, a flight
- * ends, and the same seed replays the same flight.
+ * Combat, end to end: bandits arrive, shots land, the score is kept, pickups
+ * are collected, a flight ends, and the same seed replays the same flight.
  *
- * These fast-forward the simulation (`timescale=16`) and use fixed seeds, so
+ * These fast-forward the simulation (`timescale`) and use fixed seeds, so
  * each takes a few seconds and plays out the same way every time.
  */
 
@@ -17,12 +17,20 @@ function hudAndWorld(page: Page) {
     if (!api) throw new Error('window.__ALERT_FIVE__ is missing');
     const text = (testId: string): string =>
       document.querySelector(`[data-testid="${testId}"]`)?.textContent ?? '';
+    const count = (selector: string): number => document.querySelectorAll(selector).length;
+    const notice = document.querySelector<HTMLElement>('[data-testid="hud-notice"]');
     return {
       world: api.state(),
       score: text('hud-score'),
       wave: text('hud-wave'),
       bandits: text('hud-bandits'),
       hull: text('hud-hull'),
+      shield: text('hud-shield'),
+      hullPips: count('#hud-hull-pips .pip:not([hidden])'),
+      hullPipsLit: count('#hud-hull-pips .pip-on'),
+      shieldPipsLit: count('#hud-shield-pips .pip-on'),
+      /** The word for a pickup just collected, or '' when none is showing. */
+      notice: notice && !notice.hidden ? (notice.textContent ?? '') : '',
     };
   });
 }
@@ -52,6 +60,34 @@ test('bandits arrive, get shot down, and the HUD keeps score', async ({ page }) 
   expect(reading.wave).toBe(String(reading.world.wave));
   expect(reading.bandits).toBe(String(reading.world.bandits.length));
   expect(reading.hull).toBe(String(reading.world.player.hp));
+  expect(reading.shield).toBe(String(reading.world.player.shield));
+
+  expect(problems).toEqual([]);
+});
+
+test('the jet collects what a downed bandit leaves behind, and the HUD shows it', async ({
+  page,
+}) => {
+  const problems = watchForProblems(page);
+  // The first wave is a single bandit, and the last bandit of a wave always leaves a pickup.
+  await page.goto('/?seed=5&autopilot=1&timescale=2');
+
+  // The word for it is only up for a moment, so look often.
+  await expect
+    .poll(async () => (await hudAndWorld(page)).notice, { intervals: [100], timeout: 20_000 })
+    .toMatch(/^(REPAIR|ARMOUR \+1|SHIELD)$/);
+
+  const reading = await hudAndWorld(page);
+  const { player } = reading.world;
+  // A kill, a wave cleared and a pickup collected.
+  expect(reading.world.score).toBeGreaterThanOrEqual(100 + 250 + 50);
+  expect(reading.score).toBe(String(reading.world.score));
+  // Whatever it was, the HUD and the simulation agree about the jet.
+  expect(reading.hull).toBe(String(player.hp));
+  expect(reading.hullPips).toBe(player.maxHp);
+  expect(reading.hullPipsLit).toBe(player.hp);
+  expect(reading.shield).toBe(String(player.shield));
+  expect(reading.shieldPipsLit).toBe(player.shield);
 
   expect(problems).toEqual([]);
 });
@@ -100,7 +136,8 @@ test('being shot down ends the flight, and the same seed replays it exactly', as
 
 test('the demo starts again after the demo pilot is shot down', async ({ page }) => {
   const problems = watchForProblems(page);
-  await page.goto('/?seed=11&timescale=16');
+  // A seed on which the demo pilot does not last long, pickups and all.
+  await page.goto('/?seed=37&timescale=16');
 
   // Checked on every frame, because the wreck is only on screen for a moment at this speed.
   // The tick is read in the same look at the page that sees the wreck: a second look could

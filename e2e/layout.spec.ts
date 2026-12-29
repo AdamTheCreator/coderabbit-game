@@ -10,22 +10,32 @@ interface Box {
   bottom: number;
 }
 
-/** Window sizes from a small phone to a desktop, on both sides of each change of layout. */
+/**
+ * Window sizes from a small phone to a desktop: on both sides of each change
+ * of layout, and inside the ranges where the panels, at their widest, did not
+ * fit before those changes were moved.
+ */
 const SIZES = [
   { width: 320, height: 568 },
   { width: 375, height: 667 },
+  { width: 440, height: 700 },
+  { width: 480, height: 640 },
+  { width: 481, height: 640 },
   { width: 600, height: 700 },
-  { width: 800, height: 600 },
+  { width: 900, height: 600 },
+  { width: 980, height: 700 },
+  { width: 981, height: 700 },
   { width: 1280, height: 720 },
 ];
 
 /**
- * Where each part of the HUD is, with a long wave announcement and the stall
- * warning both up: the most the HUD ever has to fit in at once.
+ * Where each part of the HUD is when it has the most to fit in at once: a
+ * long wave announcement, the stall warning, the word for a pickup, and every
+ * hull pip that armour can add.
  *
- * The two are switched on by hand, measured in the same call (before the
- * game's next frame takes them down again) and then put back. What is being
- * tested is the layout, not when the game shows them.
+ * They are switched on by hand, measured in the same call (before the game's
+ * next frame takes them down again) and then put back. What is being tested
+ * is the layout, not when the game shows them.
  */
 function hudBoxes(page: Page): Promise<Box[]> {
   return page.evaluate(() => {
@@ -36,28 +46,49 @@ function hudBoxes(page: Page): Promise<Box[]> {
     };
     const banner = part('hud-banner');
     const warning = part('hud-warning');
+    const notice = part('hud-notice');
+    const pips = [...part('hud-combat').querySelectorAll<HTMLElement>('.pip')];
     const before = {
       words: banner.textContent,
       bannerHidden: banner.hidden,
       warningHidden: warning.hidden,
+      notice: notice.textContent,
+      noticeHidden: notice.hidden,
+      pipsHidden: pips.map((pip) => pip.hidden),
     };
     banner.textContent = 'WAVE 12 CLEARED';
     banner.hidden = false;
-    // The announcement flies in from a wider spacing. Measure it where it comes to rest.
-    banner.style.animation = 'none';
     warning.hidden = false;
+    notice.textContent = 'ARMOUR +1';
+    notice.hidden = false;
+    // Both fly in. Measure them where they come to rest.
+    banner.style.animation = 'none';
+    notice.style.animation = 'none';
+    for (const pip of pips) pip.hidden = false;
 
-    const boxes = ['hud-flight', 'hud-combat', 'hud-banner', 'hud-warning', 'hud-hint'].map(
-      (name) => {
-        const { left, top, right, bottom } = part(name).getBoundingClientRect();
-        return { name, left, top, right, bottom };
-      },
-    );
+    const names = [
+      'hud-flight',
+      'hud-combat',
+      'hud-banner',
+      'hud-warning',
+      'hud-notice',
+      'hud-hint',
+    ];
+    const boxes = names.map((name) => {
+      const { left, top, right, bottom } = part(name).getBoundingClientRect();
+      return { name, left, top, right, bottom };
+    });
 
     banner.textContent = before.words;
     banner.hidden = before.bannerHidden;
     banner.style.animation = '';
     warning.hidden = before.warningHidden;
+    notice.textContent = before.notice;
+    notice.hidden = before.noticeHidden;
+    notice.style.animation = '';
+    pips.forEach((pip, index) => {
+      pip.hidden = before.pipsHidden[index] ?? false;
+    });
     return boxes;
   });
 }

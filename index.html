@@ -62,15 +62,25 @@
             <span id="hud-hull-pips" class="pips" aria-hidden="true"></span>
           </dd>
         </div>
+        <div class="hud-row">
+          <dt>SHIELD</dt>
+          <dd>
+            <span id="hud-shield" data-testid="hud-shield">0</span>
+            <span id="hud-shield-pips" class="pips pips-shield" aria-hidden="true"></span>
+          </dd>
+        </div>
       </dl>
       <p id="hud-banner" class="hud-banner" data-testid="hud-banner" role="status" hidden></p>
       <p id="hud-warning" class="hud-warning" data-testid="hud-warning" role="status" hidden>
         STALL
       </p>
-      <p class="hud-hint" data-testid="hud-hint">
-        A&nbsp;/&nbsp;D&nbsp;turn&nbsp;&middot; W&nbsp;/&nbsp;S&nbsp;throttle&nbsp;&middot;
-        Space&nbsp;fire&nbsp;&middot; P&nbsp;pause
-      </p>
+      <div class="hud-foot">
+        <p id="hud-notice" class="hud-notice" data-testid="hud-notice" role="status" hidden></p>
+        <p class="hud-hint" data-testid="hud-hint">
+          A&nbsp;/&nbsp;D&nbsp;turn&nbsp;&middot; W&nbsp;/&nbsp;S&nbsp;throttle&nbsp;&middot;
+          Space&nbsp;fire&nbsp;&middot; P&nbsp;pause
+        </p>
+      </div>
     </div>
 
     <section id="screen-title" class="screen" data-testid="screen-title" aria-labelledby="title">
@@ -95,6 +105,11 @@
             <dd>Pause</dd>
           </div>
         </dl>
+        <p class="tip" data-testid="title-tip">
+          A bandit you shoot down may leave something behind. Fly through it:
+          <span class="tip-repair">repair</span>, <span class="tip-armour">armour</span> or a
+          <span class="tip-shield">shield</span>.
+        </p>
         <button id="button-launch" class="button" type="button" data-testid="button-launch">
           Launch <span class="button-key">Enter</span>
         </button>
